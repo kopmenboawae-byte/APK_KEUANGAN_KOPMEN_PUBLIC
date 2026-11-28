@@ -27,14 +27,19 @@ const lines=[
 const entries=[
  {id:'OPEN',source_type:'opening_balance',status:'posted',tanggal:'2026-01-01'},
  {id:'SALE',source_type:'legacy_transaction',source_id:'SALE-1',status:'posted',tanggal:'2026-01-02'},
- {id:'COGS',source_type:'inventory',status:'posted',tanggal:'2026-01-03'},
+ {id:'COGS',source_type:'inventory',source_id:'INV-COGS-1',status:'posted',tanggal:'2026-01-03'},
  {id:'EXP',source_type:'manual_adjustment',status:'posted',tanggal:'2026-01-04'},
  {id:'DRAFT',source_type:'legacy_transaction',source_id:'DRAFT-ONLY',status:'draft',tanggal:'2026-01-05'}
 ];
 let legacy=[{id:'SALE-1',import_source:'FILE',tanggal:'2026-01-02'}];
+let signoffs=[
+ {action:'LEDGER_INVENTORY_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',changed_at:'2026-02-01T08:00:00Z'},
+ {action:'LEDGER_SUBLEDGER_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',changed_at:'2026-02-01T08:05:00Z'},
+ {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',changed_at:'2026-02-01T08:10:00Z'}
+];
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
- getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}]})[name]||[],
+ getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}],change_history:signoffs})[name]||[],
  getAccountingTransactions:async()=>legacy};
 const calc=vm.runInNewContext('('+source+')',ctx);
 (async()=>{
@@ -47,12 +52,44 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.trial_balance.total_debit,2400);assert.equal(result.trial_balance.total_credit,2400);assert.equal(result.trial_balance.balanced,true);
  assert.equal(result.balance_sheet.assets,1400);assert.equal(result.balance_sheet.total_liabilities_equity,1400);assert.equal(result.balance_sheet.balanced,true);
  assert.equal(result.readiness.ready,true);
+ assert.equal(result.readiness.inventory_hpp_backed,true);
+ const approvedSignoffs=signoffs;signoffs=[];
+ const missingEvidence=await calc('2026-01-02','2026-01-31');
+ assert.equal(missingEvidence.readiness.ready,false,'readiness flags without dated audit evidence must not activate official reports');
+ assert.ok(missingEvidence.readiness.reasons.some(reason=>reason.includes('Bukti audit rekonsiliasi persediaan/HPP')));
+ signoffs=approvedSignoffs;
+ entries.find(entry=>entry.id==='COGS').source_type='manual_adjustment';
+ const invalidHpp=await calc('2026-01-02','2026-01-31');
+ assert.equal(invalidHpp.readiness.ready,false,'posted HPP outside inventory ledger must block official report readiness');
+ assert.equal(invalidHpp.readiness.inventory_hpp_backed,false);
+ assert.ok(invalidHpp.readiness.reasons.some(reason=>reason.includes('HPP belum seluruhnya berasal')));
+ entries.find(entry=>entry.id==='COGS').source_type='inventory';
  legacy=[...legacy,{id:'UNPOSTED',import_source:'FILE',tanggal:'2026-01-06'}];
  const blocked=await calc('2026-01-02','2026-01-31');
  assert.equal(blocked.readiness.ready,false);assert.equal(blocked.readiness.legacy_posted_count,1);assert.equal(blocked.readiness.legacy_source_count,2);
  assert.ok(blocked.readiness.reasons.some(x=>x.includes('1/2')));
  assert.equal(blocked.income_statement.net_profit,400,'draft journals must not affect ledger report');
  const page=html.slice(html.indexOf('async function loadLaporan()'),html.indexOf('async function exportLaporanExcel()'));
- assert.ok(page.includes('renderLedgerReportReadiness(from,to)')&&page.includes('calcFinancials(from, to)'),'legacy reports must remain alongside ledger preview');
+ assert.ok(page.includes('renderLedgerReportReadiness(from,to,ledgerResult)')&&/calcFinancials\s*\(\s*from\s*,\s*to\s*\)/.test(page),'legacy reports must remain alongside ledger preview');
+
+ const builderStart=html.indexOf('function buildLedgerLaporanRows('),builderEnd=html.indexOf('async function loadLaporan(',builderStart);
+ assert.ok(builderStart>=0&&builderEnd>builderStart,'ledger report row builder missing');
+ const builderSource=html.slice(builderStart,builderEnd).trim().replace('function buildLedgerLaporanRows(','function(');
+ const builder=vm.runInNewContext('('+builderSource+')',{});
+ const pnlRows=builder(result,'labarugi').rows;
+ assert.equal(pnlRows.find(x=>x.label==='Laba Bersih').value,400);
+ const balanceRows=builder(result,'neraca').rows;
+ assert.equal(balanceRows.find(x=>x.label==='Total Aset').value,1400);
+ const cashRows=builder(result,'arus').rows;
+ assert.equal(cashRows.find(x=>x.label==='Kenaikan / (Penurunan) Kas').value,800);
+ const explanationRows=builder(result,'penjelasan').rows;
+ assert.ok(explanationRows.some(x=>String(x.note||'').includes('Saldo pembuka posted: Ya')));
+ const loadStart=html.indexOf('async function loadLaporan()'),loadEnd=html.indexOf('async function exportLaporanExcel()',loadStart);
+ const loadSource=html.slice(loadStart,loadEnd);
+ assert.ok(loadSource.includes('ledgerResult.readiness.ready')&&loadSource.includes('buildLedgerLaporanRows')&&loadSource.includes('buildLaporanRows'),'official report basis must switch only after readiness');
+ assert.ok(loadSource.includes("reportBasis=ledgerActive?'ledger_posted_only':'legacy_transactions'"));
+ assert.ok(html.includes('Basis: Ledger · Jurnal Posted')&&html.includes('Basis: Transaksi Legacy'),'basis must be visible in report');
+ assert.ok(html.includes('const basisText=L.basis==='),'basis must be included in exports');
+
  console.log('Ledger report engine tests: posted-only P&L, balance sheet, cash flow, trial balance, draft exclusion and readiness gate passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
