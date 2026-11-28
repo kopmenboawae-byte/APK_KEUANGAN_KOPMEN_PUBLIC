@@ -4068,8 +4068,8 @@
     async function calcLedgerFinancials(from,to) {
       const start=from||'0001-01-01',end=to||'9999-12-31';
       if(!accountingIsValidDate(start)||!accountingIsValidDate(end)||start>end)throw new Error('Rentang tanggal ledger tidak valid.');
-      const [accounts,allLines,entries,legacyRows,openingVersions]=await Promise.all([
-        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions')
+      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory]=await Promise.all([
+        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history')
       ]);
       const postedLines=allLines.filter(line=>line.status==='posted'&&line.tanggal&&line.tanggal<=end);
       const periodLines=postedLines.filter(line=>line.tanggal>=start);
@@ -4132,9 +4132,19 @@
         return !!(current&&current.source_type==='inventory'&&current.source_id);
       };
       const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
-      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked;
-      const subledgerReconciled=settings.ledgerSubledgerReconciled===true;
-      const reportSignoff=settings.ledgerReportsApproved===true;
+      const hasSignoffEvidence=(action,scope)=>changeHistory.some(record=>{
+        const evidence=String(record.evidence_reference||record.evidence||'').trim();
+        const reviewer=String(record.reviewer||'').trim();
+        const timestamp=String(record.changed_at||'').trim();
+        const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
+        return record.action===action&&!!evidence&&!!reviewer&&reviewer!=='system-rule'&&!!timestamp&&scopeMatches;
+      });
+      const inventorySignoffEvidence=hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of');
+      const subledgerSignoffEvidence=hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of');
+      const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period');
+      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventorySignoffEvidence;
+      const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerSignoffEvidence;
+      const reportSignoff=settings.ledgerReportsApproved===true&&reportSignoffEvidence;
       const reasons=[];
       if(!openingBalancePosted)reasons.push('Jurnal saldo pembuka belum diposting.');
       if(!legacy.length||legacyPostedCount!==legacy.length)reasons.push('Transaksi historis belum seluruhnya memiliki jurnal posted ('+legacyPostedCount+'/'+legacy.length+').');
@@ -4142,8 +4152,11 @@
       if(!balanceBalanced)reasons.push('Persamaan neraca ledger belum seimbang.');
       if(!inventoryHppBacked)reasons.push('HPP belum seluruhnya berasal dari jurnal inventory posted yang terlacak.'); 
       if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
-      if(!subledgerReconciled)reasons.push('Rekonsiliasi subledger anggota/pemasok/BK belum disahkan.');
-      if(!reportSignoff)reasons.push('Belum ada persetujuan sign-off laporan ledger.');
+      else if(!inventorySignoffEvidence)reasons.push('Bukti audit rekonsiliasi persediaan/HPP untuk tanggal laporan tidak ditemukan.');
+      if(settings.ledgerSubledgerReconciled!==true)reasons.push('Rekonsiliasi subledger anggota/pemasok/BK belum disahkan.');
+      else if(!subledgerSignoffEvidence)reasons.push('Bukti audit rekonsiliasi subledger untuk tanggal laporan tidak ditemukan.');
+      if(settings.ledgerReportsApproved!==true)reasons.push('Belum ada persetujuan sign-off laporan ledger.');
+      else if(!reportSignoffEvidence)reasons.push('Bukti audit persetujuan laporan untuk rentang tanggal ini tidak ditemukan.');
       if(!postedEntries.length)reasons.push('Belum ada jurnal posted.');
       const ready=openingBalancePosted&&legacy.length>0&&legacyPostedCount===legacy.length&&trialBalanced&&balanceBalanced&&inventoryReconciled&&subledgerReconciled&&reportSignoff&&postedEntries.length>0;
       return{
