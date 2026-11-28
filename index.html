@@ -4120,7 +4120,19 @@
       const openingBalancePosted=entries.some(entry=>entry.source_type==='opening_balance'&&entry.status==='posted'&&entry.tanggal<=end)||openingVersions.some(version=>version.status==='posted'&&version.effective_date<=end);
       const trialDifference=trialDebit-trialCredit,balanceDifference=assets-(liabilities+equity+ytdPnl.net_profit);
       const trialBalanced=Math.abs(trialDifference)<=1,balanceBalanced=Math.abs(balanceDifference)<=1;
-      const inventoryReconciled=settings.ledgerInventoryReconciled===true;
+      const entryById=new Map(entries.map(entry=>[String(entry.id),entry]));
+      const hppLines=postedLines.filter(line=>String(line.account_code)==='5101'&&((Number(line.debit)||0)!==0||(Number(line.credit)||0)!==0));
+      const isInventoryOrigin=entry=>{
+        let current=entry;const seen=new Set();
+        while(current&&current.source_type==='reversal'){
+          const originalId=String(current.source_id||current.reversal_of||'');
+          if(!originalId||seen.has(originalId))return false;
+          seen.add(originalId);current=entryById.get(originalId);
+        }
+        return !!(current&&current.source_type==='inventory'&&current.source_id);
+      };
+      const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
+      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked;
       const subledgerReconciled=settings.ledgerSubledgerReconciled===true;
       const reportSignoff=settings.ledgerReportsApproved===true;
       const reasons=[];
@@ -4128,7 +4140,8 @@
       if(!legacy.length||legacyPostedCount!==legacy.length)reasons.push('Transaksi historis belum seluruhnya memiliki jurnal posted ('+legacyPostedCount+'/'+legacy.length+').');
       if(!trialBalanced)reasons.push('Neraca saldo ledger belum seimbang.');
       if(!balanceBalanced)reasons.push('Persamaan neraca ledger belum seimbang.');
-      if(!inventoryReconciled)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
+      if(!inventoryHppBacked)reasons.push('HPP belum seluruhnya berasal dari jurnal inventory posted yang terlacak.'); 
+      if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
       if(!subledgerReconciled)reasons.push('Rekonsiliasi subledger anggota/pemasok/BK belum disahkan.');
       if(!reportSignoff)reasons.push('Belum ada persetujuan sign-off laporan ledger.');
       if(!postedEntries.length)reasons.push('Belum ada jurnal posted.');
@@ -4139,7 +4152,7 @@
         income_statement:periodPnl,balance_sheet:{assets,liabilities,equity,current_result:ytdPnl.net_profit,total_liabilities_equity:liabilities+equity+ytdPnl.net_profit,difference:balanceDifference,balanced:balanceBalanced},
         cash_flow:{inflow:cashInflow,outflow:cashOutflow,net:cashInflow-cashOutflow},
         readiness:{ready,opening_balance_posted:openingBalancePosted,legacy_source_count:legacy.length,legacy_posted_count:legacyPostedCount,
-          inventory_reconciled:inventoryReconciled,subledger_reconciled:subledgerReconciled,report_signoff:reportSignoff,reasons}
+          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,subledger_reconciled:subledgerReconciled,report_signoff:reportSignoff,reasons}
       };
     }
 
