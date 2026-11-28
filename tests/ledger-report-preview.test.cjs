@@ -27,7 +27,7 @@ const lines=[
 const entries=[
  {id:'OPEN',source_type:'opening_balance',status:'posted',tanggal:'2026-01-01'},
  {id:'SALE',source_type:'legacy_transaction',source_id:'SALE-1',status:'posted',tanggal:'2026-01-02'},
- {id:'COGS',source_type:'inventory',status:'posted',tanggal:'2026-01-03'},
+ {id:'COGS',source_type:'inventory',source_id:'INV-COGS-1',status:'posted',tanggal:'2026-01-03'},
  {id:'EXP',source_type:'manual_adjustment',status:'posted',tanggal:'2026-01-04'},
  {id:'DRAFT',source_type:'legacy_transaction',source_id:'DRAFT-ONLY',status:'draft',tanggal:'2026-01-05'}
 ];
@@ -47,6 +47,13 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.trial_balance.total_debit,2400);assert.equal(result.trial_balance.total_credit,2400);assert.equal(result.trial_balance.balanced,true);
  assert.equal(result.balance_sheet.assets,1400);assert.equal(result.balance_sheet.total_liabilities_equity,1400);assert.equal(result.balance_sheet.balanced,true);
  assert.equal(result.readiness.ready,true);
+ assert.equal(result.readiness.inventory_hpp_backed,true);
+ entries.find(entry=>entry.id==='COGS').source_type='manual_adjustment';
+ const invalidHpp=await calc('2026-01-02','2026-01-31');
+ assert.equal(invalidHpp.readiness.ready,false,'posted HPP outside inventory ledger must block official report readiness');
+ assert.equal(invalidHpp.readiness.inventory_hpp_backed,false);
+ assert.ok(invalidHpp.readiness.reasons.some(reason=>reason.includes('HPP belum seluruhnya berasal')));
+ entries.find(entry=>entry.id==='COGS').source_type='inventory';
  legacy=[...legacy,{id:'UNPOSTED',import_source:'FILE',tanggal:'2026-01-06'}];
  const blocked=await calc('2026-01-02','2026-01-31');
  assert.equal(blocked.readiness.ready,false);assert.equal(blocked.readiness.legacy_posted_count,1);assert.equal(blocked.readiness.legacy_source_count,2);
