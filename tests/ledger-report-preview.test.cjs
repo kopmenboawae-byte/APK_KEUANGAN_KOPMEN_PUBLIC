@@ -91,7 +91,7 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.ok(html.includes('Basis: Ledger · Jurnal Posted')&&html.includes('Basis: Transaksi Legacy'),'basis must be visible in report');
  assert.ok(html.includes('const basisText=L.basis==='),'basis must be included in exports');
 
- const loadFunctionSource=loadSource.trim().replace(/^async function loadLaporan\(\)/,'async function');
+ const loadFunctionSource=loadSource.trim().replace(/^async function loadLaporan\(\)/,'async function()');
  async function exerciseLoadLaporan(options={}){
   const elements={
    lapFrom:{value:options.from||'2026-01-02'},
