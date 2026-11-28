@@ -91,5 +91,55 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.ok(html.includes('Basis: Ledger · Jurnal Posted')&&html.includes('Basis: Transaksi Legacy'),'basis must be visible in report');
  assert.ok(html.includes('const basisText=L.basis==='),'basis must be included in exports');
 
- console.log('Ledger report engine tests: posted-only P&L, balance sheet, cash flow, trial balance, draft exclusion and readiness gate passed.');
+ const loadFunctionSource=loadSource.trim().replace(/^async function loadLaporan\(\)/,'async function');
+ async function exerciseLoadLaporan(options={}){
+  const elements={
+   lapFrom:{value:options.from||'2026-01-02'},
+   lapTo:{value:options.to||'2026-01-31'},
+   laporanContent:{innerHTML:''},
+   ledgerReportReadiness:{innerHTML:'',textContent:''}
+  };
+  const calls={ledger:0,legacy:0,ledgerBuilder:0,legacyBuilder:0,readiness:0};
+  const context={
+   document:{getElementById:id=>elements[id]||null},
+   settings:{periode:'2026',namaUsaha:'KOPMEN DOM TEST'},
+   currentLap:'labarugi',
+   _lastLaporan:null,
+   todayStr:()=> '2026-01-31',
+   formatTgl:value=>String(value),
+   reportTitle:()=> 'Laporan Laba Rugi',
+   toast:()=>{},
+   calcLedgerFinancials:async()=>{
+    calls.ledger++;
+    if(options.fail)throw new Error('ledger fixture failure');
+    return {readiness:{ready:options.ready===true}};
+   },
+   renderLedgerReportReadiness:async()=>{calls.readiness++;},
+   calcFinancials:async()=>{calls.legacy++;return {basis:'legacy-fixture'};},
+   buildLedgerLaporanRows:()=>{calls.ledgerBuilder++;return {rows:[{label:'LEDGER ROW',value:111}],meta:{}};},
+   buildLaporanRows:()=>{calls.legacyBuilder++;return {rows:[{label:'LEGACY ROW',value:222}],meta:{}};},
+   renderLaporanTable:rows=>'<table>'+rows.map(row=>row.label).join('|')+'</table>'
+  };
+  const load=vm.runInNewContext('('+loadFunctionSource+')',context);
+  await load();
+  return {last:context._lastLaporan,html:elements.laporanContent.innerHTML,readinessText:elements.ledgerReportReadiness.textContent,calls};
+ }
+ const domLegacy=await exerciseLoadLaporan();
+ assert.equal(domLegacy.last.basis,'legacy_transactions','not-ready ledger must keep legacy report basis');
+ assert.equal(domLegacy.calls.legacy,1);assert.equal(domLegacy.calls.legacyBuilder,1);assert.equal(domLegacy.calls.ledgerBuilder,0);
+ assert.ok(domLegacy.html.includes('Basis: Transaksi Legacy')&&domLegacy.html.includes('LEGACY ROW'));
+ const domLedger=await exerciseLoadLaporan({ready:true});
+ assert.equal(domLedger.last.basis,'ledger_posted_only','ready ledger must drive official report basis');
+ assert.equal(domLedger.calls.legacy,0);assert.equal(domLedger.calls.ledgerBuilder,1);assert.equal(domLedger.calls.legacyBuilder,0);
+ assert.ok(domLedger.html.includes('Basis: Ledger · Jurnal Posted')&&domLedger.html.includes('LEDGER ROW'));
+ const domFailure=await exerciseLoadLaporan({fail:true});
+ assert.equal(domFailure.last.basis,'legacy_transactions','ledger calculation failure must safely fall back to legacy');
+ assert.equal(domFailure.calls.legacy,1);assert.equal(domFailure.calls.ledgerBuilder,0);
+ assert.ok(domFailure.readinessText.includes('ledger fixture failure'));
+ const domInvalid=await exerciseLoadLaporan({from:'2026-02-01',to:'2026-01-31'});
+ assert.equal(domInvalid.last,null,'invalid date range must not create a report');
+ assert.equal(domInvalid.calls.ledger,0);assert.equal(domInvalid.calls.legacy,0);
+ assert.ok(domInvalid.html.includes('Rentang laporan tidak valid'));
+
+ console.log('Ledger report engine tests: posted-only P&L, balance sheet, cash flow, trial balance, draft exclusion and readiness gate and loadLaporan DOM fallback passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
