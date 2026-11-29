@@ -50,7 +50,7 @@ assert.ok(html.includes("if(['inventory','opening_balance'].includes(original.so
 assert.ok(html.includes("status:'posted',posted_at:now"),'posting must promote linked inventory movement');
 assert.ok(html.includes("status:'void',voided_at:now"),'voiding a journal draft must void its linked inventory movement');
 assert.ok(html.includes("if(['inventory','opening_balance'].includes(detail.source_type))stores.push('inventory_movements')"),'inventory and opening-balance journals must include linked stock movements in the same IndexedDB transaction');
-const actionSource=extract('journalActionHtml').replace(/^function journalActionHtml\\(/,'function(');
+const actionSource=extract('journalActionHtml').replace('function journalActionHtml(','function(');
 const journalAction=vm.runInNewContext('('+actionSource+')',{accountingEscapeHtml:value=>String(value)});
 assert.match(journalAction({id:'INV-1',status:'posted',source_type:'inventory'}),/Koreksi melalui mutasi persediaan/);
 assert.doesNotMatch(journalAction({id:'INV-1',status:'posted',source_type:'inventory'}),/Balik/,'inventory journals must not expose a generic reversal button');
