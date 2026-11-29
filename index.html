@@ -4630,6 +4630,7 @@
         getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements'),getAll('inventory_items'),getAll('inventory_counts'),getAll('inventory_count_lines'),getAll('subledger_parties'),getAll('bk_rekening'),getAll('subledger_reconciliations'),getAll('subledger_reconciliation_lines')
       ]);
       const postedLines=allLines.filter(line=>line.status==='posted'&&line.tanggal&&line.tanggal<=end);
+      const userById=new Map(appUsers.map(user=>[String(user.id),user]));
       const periodLines=postedLines.filter(line=>line.tanggal>=start);
       const yearStart=end.slice(0,4)+'-01-01';
       const ytdLines=postedLines.filter(line=>line.tanggal>=yearStart);
@@ -4675,10 +4676,14 @@
       const postedLegacyIds=new Set(entries.filter(entry=>entry.source_type==='legacy_transaction'&&entry.status==='posted'&&entry.tanggal<=end).map(entry=>String(entry.source_id)));
       const legacy=legacyRows.filter(row=>row&&(row.import_source||row.import_batch_id||row.import_source_row)&&row.tanggal&&row.tanggal<=end);
       const legacyPostedCount=legacy.filter(row=>postedLegacyIds.has(String(row.id))).length;
-      const openingBalancePosted=entries.some(entry=>entry.source_type==='opening_balance'&&entry.status==='posted'&&entry.tanggal<=end)||openingVersions.some(version=>version.status==='posted'&&version.effective_date<=end);
+      const openingBalanceVersionCandidate=openingVersions.filter(version=>version.status==='posted'&&version.effective_date<=end).sort((a,b)=>String(b.effective_date).localeCompare(String(a.effective_date))||String(b.posted_at||'').localeCompare(String(a.posted_at||'')))[0]||null;
       const trialDifference=trialDebit-trialCredit,balanceDifference=assets-(liabilities+equity+ytdPnl.net_profit);
       const trialBalanced=Math.abs(trialDifference)<=1,balanceBalanced=Math.abs(balanceDifference)<=1;
       const entryById=new Map(entries.map(entry=>[String(entry.id),entry]));
+      const openingEntry=openingBalanceVersionCandidate?entries.find(entry=>entry.source_type==='opening_balance'&&entry.status==='posted'&&String(entry.source_id)===String(openingBalanceVersionCandidate.id)&&String(entry.id)===String(openingBalanceVersionCandidate.journal_id)&&entry.tanggal<=end):null;
+      const openingCreator=openingBalanceVersionCandidate?userById.get(String(openingBalanceVersionCandidate.created_by||'')):null;
+      const openingPoster=openingBalanceVersionCandidate?userById.get(String(openingBalanceVersionCandidate.posted_by||'')):null;
+      const openingBalancePosted=!!(openingBalanceVersionCandidate&&openingEntry&&String(openingEntry.posted_by||'')===String(openingBalanceVersionCandidate.posted_by||'')&&String(openingBalanceVersionCandidate.evidence_reference||'').trim()&&String(openingBalanceVersionCandidate.reason||'').trim()&&openingBalanceVersionCandidate.debit_total===openingBalanceVersionCandidate.credit_total&&openingCreator&&openingCreator.active!==false&&['admin','accountant'].includes(openingCreator.role)&&openingPoster&&openingPoster.active!==false&&['admin','accountant'].includes(openingPoster.role));
       const inventoryMovementById=new Map(inventoryMovements.map(movement=>[String(movement.id),movement]));
       const hppLines=postedLines.filter(line=>String(line.account_code)==='5101'&&((Number(line.debit)||0)!==0||(Number(line.credit)||0)!==0));
       const isInventoryOrigin=entry=>{
@@ -4692,15 +4697,14 @@
         return !!(current&&movement&&movement.status==='posted'&&String(movement.journal_id)===String(current.id)&&movement.movement_type==='sale_out'&&Number(movement.qty_out)>0&&Number(movement.total_cost)>0);
       };
       const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
-      const userById=new Map(appUsers.map(user=>[String(user.id),user]));
-      const hasSignoffEvidence=(action,scope,targetId,reviewerId)=>changeHistory.some(record=>{
+      const hasSignoffEvidence=(action,scope,targetId,reviewerId,snapshotFingerprint)=>changeHistory.some(record=>{
         const evidence=String(record.evidence_reference||record.evidence||'').trim();
         const reviewerUser=userById.get(String(record.reviewer_user_id||''));
         const reviewer=String(record.reviewer||'').trim();
         const timestamp=String(record.changed_at||'').trim();
         const authorized=!!reviewerUser&&reviewerUser.active!==false&&['admin','reviewer'].includes(reviewerUser.role)&&reviewer===reviewerUser.username&&record.reviewer_role===reviewerUser.role;
         const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
-        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches&&(!targetId||String(record.target_id)===String(targetId))&&(!reviewerId||String(record.reviewer_user_id)===String(reviewerId));
+        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches&&(!targetId||String(record.target_id)===String(targetId))&&(!reviewerId||String(record.reviewer_user_id)===String(reviewerId))&&(!snapshotFingerprint||String(record.snapshot_fingerprint||'')===String(snapshotFingerprint));
       });
       const reviewedInventoryCounts=inventoryCounts.filter(count=>['verified','variance'].includes(count.status)&&count.as_of_date===end).sort((a,b)=>String(b.reviewed_at||'').localeCompare(String(a.reviewed_at||'')));
       const latestInventoryCount=reviewedInventoryCounts[0]||null;
@@ -4726,7 +4730,15 @@
       const storedSubledgerLinesMatch=!!subledgerReconciliation&&storedSubledgerLines.length===currentSubledgerSnapshot.lines.length&&currentSubledgerSnapshot.lines.every(expected=>storedSubledgerLines.some(actual=>actual.account_code===expected.account_code&&String(actual.reference_id)===String(expected.reference_id)&&actual.balance===expected.balance&&actual.line_count===expected.line_count&&actual.name===expected.name&&actual.code===expected.code));
       const subledgerCountMatchesLedger=!!subledgerReconciliation&&subledgerReconciliation.snapshot_ready===true&&currentSubledgerSnapshot.ready&&subledgerReconciliation.snapshot_json===JSON.stringify(currentSubledgerSnapshot)&&storedSubledgerLinesMatch;
       const subledgerSignoffEvidence=subledgerCountMatchesLedger&&hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of',subledgerReconciliation.id,subledgerReconciliation.reviewed_by);
-      const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period');
+      const reportSnapshotFingerprint=accountingSnapshotFingerprint({
+        from:start,to:end,
+        posted_entries:postedEntries.map(entry=>({id:entry.id,tanggal:entry.tanggal,source_type:entry.source_type,source_id:entry.source_id,debit_total:entry.debit_total,credit_total:entry.credit_total,posted_at:entry.posted_at,posted_by:entry.posted_by})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),
+        posted_lines:postedLines.map(line=>({id:line.id,journal_id:line.journal_id,line_no:line.line_no,account_code:line.account_code,debit:line.debit,credit:line.credit,tanggal:line.tanggal,party_id:line.party_id||null,bk_rekening_id:line.bk_rekening_id||null})).sort((a,b)=>String(a.journal_id).localeCompare(String(b.journal_id))||Number(a.line_no||0)-Number(b.line_no||0)),
+        legacy_sources:legacy.map(row=>({id:row.id,tanggal:row.tanggal,jenis:row.jenis,nilai:row.nilai,status:row.status})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),
+        opening_version:openingBalanceVersionCandidate?{id:openingBalanceVersionCandidate.id,effective_date:openingBalanceVersionCandidate.effective_date,evidence_reference:openingBalanceVersionCandidate.evidence_reference,posted_at:openingBalanceVersionCandidate.posted_at}:null,
+        inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null
+      });
+      const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period',null,null,reportSnapshotFingerprint);
       const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryCountMatchesLedger&&inventorySignoffEvidence;
       const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerCountMatchesLedger&&subledgerSignoffEvidence;
       const reportSignoff=settings.ledgerReportsApproved===true&&reportSignoffEvidence;
@@ -4754,7 +4766,7 @@
         income_statement:periodPnl,balance_sheet:{assets,liabilities,equity,current_result:ytdPnl.net_profit,total_liabilities_equity:liabilities+equity+ytdPnl.net_profit,difference:balanceDifference,balanced:balanceBalanced},
         cash_flow:{inflow:cashInflow,outflow:cashOutflow,net:cashInflow-cashOutflow},
         readiness:{ready,opening_balance_posted:openingBalancePosted,legacy_source_count:legacy.length,legacy_posted_count:legacyPostedCount,
-          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,subledger_reconciliation_verified:!!subledgerReconciliation,subledger_reconciliation_matches_ledger:subledgerCountMatchesLedger,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null,report_signoff:reportSignoff,reasons}
+          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,subledger_reconciliation_verified:!!subledgerReconciliation,subledger_reconciliation_matches_ledger:subledgerCountMatchesLedger,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null,report_signoff:reportSignoff,report_snapshot_fingerprint:reportSnapshotFingerprint,reasons}
       };
     }
 
