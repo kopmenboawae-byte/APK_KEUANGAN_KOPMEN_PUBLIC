@@ -7,3 +7,5 @@ These files are committed locally so the application does not require a CDN at r
 - Chart.js 4.5.1 — chart.min.js (UMD build) — https://www.npmjs.com/package/chart.js
 
 Update versions deliberately, review upstream licenses and release notes, regenerate SHA256SUMS, and run the browser/export tests before merging.
+
+The reproducible download and license refresh procedure is maintained in `.github/workflows/vendor-offline-dependencies.yml`. Runtime HTML references only these committed local files; it does not fetch these libraries from a CDN.
