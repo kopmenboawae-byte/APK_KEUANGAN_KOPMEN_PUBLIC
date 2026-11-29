@@ -3334,7 +3334,7 @@
               const currentLines=lineReq.result||[];
               if(currentLines.length<2||currentLines.some(line=>line.status!=='draft')){try{tx.abort();}catch(_){}return;}
               headerStore.put({...current,status:'posted',posted_at:now,posted_by:postingActor.id});
-              currentLines.forEach(line=>lineStore.put({...line,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'}));
+              currentLines.forEach(line=>lineStore.put({...line,status:'posted',posted_at:now,posted_by:postingActor.id}));
               if(current.source_type==='opening_balance'&&current.source_id){
                 const versionStore=tx.objectStore('opening_balance_versions'),versionReq=versionStore.get(current.source_id);
                 versionReq.onsuccess=()=>{if(versionReq.result)versionStore.put({...versionReq.result,status:'posted',posted_at:now,posted_by:postingActor.id});};
@@ -3345,7 +3345,7 @@
               }
               if(current.source_type==='inventory'&&current.source_id){
                 const inventoryStore=tx.objectStore('inventory_movements'),inventoryReq=inventoryStore.get(current.source_id);
-                inventoryReq.onsuccess=()=>{const movement=inventoryReq.result;if(!movement||movement.status!=='draft'||String(movement.journal_id)!==String(id)){try{tx.abort();}catch(_){}return;}inventoryStore.put({...movement,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'});};
+                inventoryReq.onsuccess=()=>{const movement=inventoryReq.result;if(!movement||movement.status!=='draft'||String(movement.journal_id)!==String(id)){try{tx.abort();}catch(_){}return;}inventoryStore.put({...movement,status:'posted',posted_at:now,posted_by:postingActor.id});};
               }
               if(current.source_type==='reversal'&&current.source_id){
                 const originalReq=headerStore.get(current.source_id);
@@ -8347,7 +8347,6 @@ async function loadLegacySourceIntoManualJournal(){
 
     async function saveManualJournalDraft(event) {
       event.preventDefault();
-      const actor=requireAppRole(['admin','accountant']);
       const lines=collectJournalEditorLines();
       const sourceType=(document.getElementById('manualJournalSourceType')||{}).value||'manual_adjustment';
       const sourceId=(document.getElementById('manualJournalSourceId')||{}).value||'';
@@ -8355,6 +8354,7 @@ async function loadLegacySourceIntoManualJournal(){
       const sourceNotes=(document.getElementById('manualJournalSourceNotes')||{}).value||'';
       const evidence=((document.getElementById('manualJournalSourceEvidence')||{}).value||'').trim();
       try {
+        const actor=requireAppRole(['admin','accountant']);
         if(sourceType==='legacy_transaction'&&!evidence)throw new Error('Bukti/rujukan pemetaan sumber wajib diisi.');
         for(const line of lines)if(['1104','2101'].includes(line.account_code)&&(!_subledgerPartyAccounts.some(p=>String(p.id)===String(line.party_id))))throw new Error('Setiap baris Piutang Anggota/Hutang Pemasok wajib memiliki pihak subledger yang verified.');
         const result=await createJournalDraft({
