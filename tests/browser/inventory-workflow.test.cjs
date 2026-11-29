@@ -63,6 +63,20 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.locator('#journalEntriesBody button').filter({hasText:'Balik'}).count(),0,'posted inventory journal must not offer generic reversal');
     assert.match(await page.locator('#journalEntriesBody').textContent(),/Koreksi melalui mutasi persediaan/);
 
+    // A second draft is explicitly voided; the posted stock position must remain unchanged.
+    await page.locator('#inventoryMovementItem').selectOption({label:'E2E-ITEM-001 — Barang Uji Browser'});
+    await page.locator('#inventoryMovementDate').fill(today);
+    await page.locator('#inventoryMovementQty').fill('2');
+    await page.locator('#inventoryMovementUnitCost').fill('1500');
+    await page.locator('#inventoryMovementEvidence').fill('E2E-VOID-DRAFT-001');
+    await page.locator('#inventoryMovementForm button[type="submit"]').click();
+    await page.locator('#journalEntriesBody button').filter({hasText:'Batal'}).first().waitFor({state:'visible'});
+    await page.locator('#journalEntriesBody button').filter({hasText:'Batal'}).first().click();
+    await page.waitForFunction(()=>document.getElementById('inventoryMovementBody')?.textContent.includes('void'));
+    assert.match(await page.locator('#inventoryItemSummary').textContent(),/Saldo posted 10/);
+    const movementRowsBeforeCount=await page.locator('#inventoryMovementBody tr').count();
+    assert.equal(movementRowsBeforeCount,2,'posted and void movements remain auditable');
+
     // A physical variance must be recorded, not auto-adjusted.
     await page.locator('#inventoryCountDate').fill(today);
     await page.locator('#inventoryCountEvidence').fill('E2E-COUNT-SHEET-001');
@@ -74,7 +88,7 @@ const server=http.createServer((req,res)=>{
     await page.locator('#inventoryCountReviewerPassword').fill('Browser-Test-Admin-2026!');
     await page.locator('#inventoryCountReviewPanel button').filter({hasText:'Verifikasi Opname'}).click();
     await page.waitForFunction(()=>document.getElementById('inventoryCountStatus')?.textContent.includes('Status variance'));
-    assert.equal(await page.locator('#inventoryMovementBody tr').count(),1,'count variance must not create an automatic stock movement');
+    assert.equal(await page.locator('#inventoryMovementBody tr').count(),movementRowsBeforeCount,'count variance must not create an automatic stock movement');
 
     // A new matching count can be verified against the same posted ledger.
     await page.locator('#inventoryCountEvidence').fill('E2E-COUNT-SHEET-002');
@@ -86,7 +100,16 @@ const server=http.createServer((req,res)=>{
     await page.locator('#inventoryCountReviewPanel button').filter({hasText:'Verifikasi Opname'}).click();
     await page.waitForFunction(()=>document.getElementById('inventoryCountStatus')?.textContent.includes('Status verified'));
     assert.match(await page.locator('#inventoryItemSummary').textContent(),/Saldo posted 10/);
-    assert.equal(await page.locator('#inventoryMovementBody tr').count(),1,'verified count must not invent a stock movement');
+    assert.equal(await page.locator('#inventoryMovementBody tr').count(),movementRowsBeforeCount,'verified count must not invent a stock movement');
+
+    // Session selection must restore historical status and keep verified sessions read-only.
+    await page.locator('#inventoryCountSelect').selectOption({index:2});
+    await page.waitForFunction(()=>document.getElementById('inventoryCountStatus')?.textContent.includes('Status variance'));
+    assert.equal(await page.locator('#inventoryCountLinesBody input[data-count-line]').isDisabled(),true);
+    assert.equal(await page.locator('#inventoryCountReviewPanel button[onclick="verifyInventoryCount()"]').isDisabled(),true);
+    await page.locator('#inventoryCountSelect').selectOption({index:1});
+    await page.waitForFunction(()=>document.getElementById('inventoryCountStatus')?.textContent.includes('Status verified'));
+    assert.equal(await page.locator('#inventoryCountLinesBody input[data-count-line]').isDisabled(),true);
 
     // Export the rendered legacy report through real browser downloads.
     await page.evaluate(()=>showPage('laporan'));
@@ -117,7 +140,7 @@ const server=http.createServer((req,res)=>{
     assert.ok(width.document<=width.viewport+2&&width.body<=width.viewport+2,'inventory screen must not create page-level horizontal overflow on mobile: '+JSON.stringify(width));
     assert.deepEqual(vendorFailures,[],'all local vendor scripts must load');
     assert.deepEqual(pageErrors,[],'browser must not raise uncaught JavaScript errors');
-    console.log('Browser E2E passed: inventory workflow, authenticated variance/reconciliation, actual XLSX/PDF downloads, and mobile overflow.');
+    console.log('Browser E2E passed: inventory draft/post/void, stock card, count session selection and authenticated variance/reconciliation, actual XLSX/PDF downloads, and mobile overflow.');
   }finally{
     await browser.close();
     await new Promise(resolve=>server.close(resolve));
