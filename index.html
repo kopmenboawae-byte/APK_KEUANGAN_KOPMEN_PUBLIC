@@ -2902,7 +2902,7 @@
       const bkIds=[...new Set(checked.lines.filter(line=>line.account_code==='1106').map(line=>line.bk_rekening_id))];
       if(bkIds.length){const bkRows=await getAllBkRekening(),known=new Set(bkRows.map(row=>String(row.id)));for(const bkId of bkIds)if(!known.has(String(bkId)))throw new Error('Pemegang BK tidak ditemukan: '+bkId);}
       const id=payload.journal_id||accountingId('JRN'),now=new Date().toISOString();
-      const header={id,tanggal:date,description:String(payload.description).trim(),status:'draft',source_type:payload.source_type||'manual',source_id:payload.source_id||null,source_key:payload.source_key||undefined,debit_total:checked.debit_total,credit_total:checked.credit_total,reversal_of:payload.reversal_of||null,created_at:now,created_by:payload.created_by||'local-user',notes:String(payload.notes||'').trim()};
+      const header={id,tanggal:date,description:String(payload.description).trim(),status:'draft',source_type:payload.source_type||'manual',source_id:payload.source_id||null,source_key:payload.source_key||undefined,debit_total:checked.debit_total,credit_total:checked.credit_total,reversal_of:payload.reversal_of||null,created_at:now,created_by:payload.created_by||(currentAppUser&&currentAppUser.id)||'local-user',notes:String(payload.notes||'').trim()};
       const lines=checked.lines.map(line=>({...line,journal_id:id,tanggal:date,status:'draft',description:header.description}));
       const openingVersion=payload.opening_balance_version||null;
       const bkRecord=payload.bk_accountability_record||null;
@@ -2942,6 +2942,7 @@
     async function postJournalEntry(id) {
       const detail=await getJournalEntryDetails(id);
       if(!detail)throw new Error('Jurnal tidak ditemukan.');
+      if(detail.source_type==='inventory')requireAppRole(['admin','accountant']);
       if(detail.status!=='draft')throw new Error('Hanya jurnal draft yang dapat diposting; jurnal posted tidak dapat diedit.');
       const year=detail.tanggal.slice(0,4);
       const period=await new Promise((resolve,reject)=>{const tx=db.transaction('accounting_periods','readonly'),req=tx.objectStore('accounting_periods').get(year);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});
@@ -2986,8 +2987,8 @@
             lineReq.onsuccess=()=>{
               const currentLines=lineReq.result||[];
               if(currentLines.length<2||currentLines.some(line=>line.status!=='draft')){try{tx.abort();}catch(_){}return;}
-              headerStore.put({...current,status:'posted',posted_at:now});
-              currentLines.forEach(line=>lineStore.put({...line,status:'posted',posted_at:now}));
+              headerStore.put({...current,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'});
+              currentLines.forEach(line=>lineStore.put({...line,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'}));
               if(current.source_type==='opening_balance'&&current.source_id){
                 const versionStore=tx.objectStore('opening_balance_versions'),versionReq=versionStore.get(current.source_id);
                 versionReq.onsuccess=()=>{if(versionReq.result)versionStore.put({...versionReq.result,status:'posted',posted_at:now});};
@@ -2998,7 +2999,7 @@
               }
               if(current.source_type==='inventory'&&current.source_id){
                 const inventoryStore=tx.objectStore('inventory_movements'),inventoryReq=inventoryStore.get(current.source_id);
-                inventoryReq.onsuccess=()=>{const movement=inventoryReq.result;if(!movement||movement.status!=='draft'||String(movement.journal_id)!==String(id)){try{tx.abort();}catch(_){}return;}inventoryStore.put({...movement,status:'posted',posted_at:now});};
+                inventoryReq.onsuccess=()=>{const movement=inventoryReq.result;if(!movement||movement.status!=='draft'||String(movement.journal_id)!==String(id)){try{tx.abort();}catch(_){}return;}inventoryStore.put({...movement,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'});};
               }
               if(current.source_type==='reversal'&&current.source_id){
                 const originalReq=headerStore.get(current.source_id);
@@ -7999,6 +8000,8 @@ async function loadLegacySourceIntoManualJournal(){
     async function voidManualJournal(id) {
       const reason = prompt('Alasan membatalkan draft jurnal:');
       if (!reason || !reason.trim()) return;
+      const journalDetail=await getJournalEntryDetails(id);
+      if(journalDetail&&journalDetail.source_type==='inventory')requireAppRole(['admin','accountant']);
       const now = new Date().toISOString();
       try {
         await new Promise((resolve,reject)=>{
