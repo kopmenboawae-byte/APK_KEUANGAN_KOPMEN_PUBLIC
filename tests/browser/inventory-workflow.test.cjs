@@ -88,14 +88,36 @@ const server=http.createServer((req,res)=>{
     assert.match(await page.locator('#inventoryItemSummary').textContent(),/Saldo posted 10/);
     assert.equal(await page.locator('#inventoryMovementBody tr').count(),1,'verified count must not invent a stock movement');
 
+    // Export the rendered legacy report through real browser downloads.
+    await page.evaluate(()=>showPage('laporan'));
+    await page.waitForFunction(()=>document.getElementById('laporanContent')?.textContent.includes('Basis: Transaksi Legacy'));
+    const excelButton=page.locator('#page-laporan .section-title button').filter({hasText:'Excel'});
+    const [excelDownload]=await Promise.all([page.waitForEvent('download'),excelButton.click()]);
+    assert.match(excelDownload.suggestedFilename(),/\\.xlsx$/);
+    const excelStream=await excelDownload.createReadStream(),excelChunks=[];
+    for await(const chunk of excelStream)excelChunks.push(chunk);
+    const excelBytes=Buffer.concat(excelChunks);
+    assert.ok(excelBytes.length>500,'Excel export must produce a non-empty workbook');
+    assert.equal(excelBytes.subarray(0,2).toString(),'PK','XLSX download must be a ZIP-based Office workbook');
+
+    const pdfButton=page.locator('#page-laporan .section-title button').filter({hasText:'PDF'});
+    const [pdfDownload]=await Promise.all([page.waitForEvent('download',{timeout:60000}),pdfButton.click()]);
+    assert.match(pdfDownload.suggestedFilename(),/\\.pdf$/);
+    const pdfStream=await pdfDownload.createReadStream(),pdfChunks=[];
+    for await(const chunk of pdfStream)pdfChunks.push(chunk);
+    const pdfBytes=Buffer.concat(pdfChunks);
+    assert.ok(pdfBytes.length>1000,'PDF export must produce a non-empty document');
+    assert.equal(pdfBytes.subarray(0,4).toString(),'%PDF','PDF download must contain a valid PDF header');
+
     // Basic narrow viewport overflow guard for the inventory screen.
+    await page.evaluate(()=>showPage('transaksi'));
     await page.setViewportSize({width:390,height:844});
     await page.waitForTimeout(250);
     const width=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,document:document.documentElement.scrollWidth,body:document.body.scrollWidth}));
     assert.ok(width.document<=width.viewport+2&&width.body<=width.viewport+2,'inventory screen must not create page-level horizontal overflow on mobile: '+JSON.stringify(width));
     assert.deepEqual(vendorFailures,[],'all local vendor scripts must load');
     assert.deepEqual(pageErrors,[],'browser must not raise uncaught JavaScript errors');
-    console.log('Browser inventory E2E passed: bootstrap, SKU master, purchase draft/posting, stock card, generic reversal guard, physical variance, authenticated verification, and mobile overflow.');
+    console.log('Browser E2E passed: inventory workflow, authenticated variance/reconciliation, actual XLSX/PDF downloads, and mobile overflow.');
   }finally{
     await browser.close();
     await new Promise(resolve=>server.close(resolve));
