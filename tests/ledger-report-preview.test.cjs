@@ -46,7 +46,7 @@ let legacy=[{id:'SALE-1',import_source:'FILE',tanggal:'2026-01-02'}];
 let signoffs=[];
  const signoffUsers=[{id:'USER-REVIEWER',username:'accounting-reviewer',full_name:'Accounting Reviewer',role:'reviewer',active:true},{id:'USER-ACCOUNTANT',username:'accountant1',full_name:'Accountant One',role:'accountant',active:true}];
 const inventoryMovements=[
- {id:'INV-PURCHASE-1',item_id:'ITEM-1',tanggal:'2026-01-01',movement_type:'purchase_in',qty_in:5,qty_out:0,unit_cost:200,total_cost:1000,status:'posted',posted_at:'2026-01-01T01:00:00Z'},
+ {id:'INV-OPEN-1',item_id:'ITEM-1',tanggal:'2026-01-01',movement_type:'opening_in',qty_in:5,qty_out:0,unit_cost:200,total_cost:1000,status:'posted',posted_at:'2026-01-01T01:00:00Z',journal_id:'OPEN',source_type:'opening_balance',source_id:'OB'},
  {id:'INV-COGS-1',item_id:'ITEM-1',tanggal:'2026-01-03',movement_type:'sale_out',qty_in:0,qty_out:2,unit_cost:200,total_cost:400,status:'posted',posted_at:'2026-01-03T01:00:00Z',journal_id:'COGS'}
 ];
 const inventoryItems=[{id:'ITEM-1',sku:'SKU-1',name:'Barang Uji',unit:'pcs',active:true}];
