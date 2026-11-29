@@ -95,7 +95,7 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  signoffUsers[0].active=true;
  signoffs=[
   {action:'LEDGER_INVENTORY_RECONCILED',target_id:'COUNT-1',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:00:00Z'},
-  {action:'LEDGER_SUBLEDGER_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
+  {action:'LEDGER_SUBLEDGER_RECONCILED',target_id:'SUBREC-1',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
   {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'}
  ];
  const authorized=await calc('2026-01-02','2026-01-31');
