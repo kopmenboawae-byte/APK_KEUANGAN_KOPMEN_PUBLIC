@@ -22,6 +22,12 @@ assert.equal(position.quantity,15,'draft movements must not affect stock');
 assert.equal(position.value,3000,'weighted-average inventory value must reconcile');
 assert.equal(position.average_cost,200);
 assert.equal(position.last_date,'2026-01-03');
+const openingPosition=calculate([{id:'OPEN-1',item_id:'OPEN-ITEM',tanggal:'2026-01-01',movement_type:'opening_in',qty_in:4,qty_out:0,unit_cost:50,total_cost:200,status:'posted'}],'OPEN-ITEM','2026-01-31');
+assert.equal(openingPosition.quantity,4,'opening stock movements must initialize item quantities');
+assert.equal(openingPosition.value,200,'opening stock must carry item-level historical value');
+assert.ok(html.includes('inventory_opening_movement_ids'),'opening balance versions must preserve linked per-SKU movement IDs');
+assert.ok(html.includes('openingInventoryTotal'),'opening balance UI must show total per-SKU valuation');
+assert.ok(html.includes('Detail opening inventory tidak sama dengan debit akun 1105.'),'opening stock must tie exactly to control account 1105');
 const adjustmentRows=[
  {id:'AI',item_id:'I2',tanggal:'2026-02-01',movement_type:'adjustment_in',qty_in:1,qty_out:0,unit_cost:200,total_cost:200,status:'posted',posted_at:'2026-02-01T01:00:00Z'},
  {id:'AO',item_id:'I2',tanggal:'2026-02-02',movement_type:'adjustment_out',qty_in:0,qty_out:1,unit_cost:200,total_cost:200,status:'posted',posted_at:'2026-02-02T01:00:00Z'}
