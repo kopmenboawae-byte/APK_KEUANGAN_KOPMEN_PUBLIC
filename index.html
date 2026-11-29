@@ -2747,7 +2747,7 @@
         const qtyIn=Number(row.qty_in)||0,qtyOut=Number(row.qty_out)||0,cost=Number(row.total_cost)||0;
         if(!accountingIsValidDate(row.tanggal)||!Number.isSafeInteger(qtyIn)||!Number.isSafeInteger(qtyOut)||qtyIn<0||qtyOut<0||(qtyIn>0&&qtyOut>0)||!Number.isSafeInteger(cost)||cost<0)throw new Error('Mutasi inventory posted tidak valid: '+row.id);
         if(row.movement_type==='purchase_in'){
-          if(qtyIn<=0||qtyOut!==0||cost<=0)throw new Error('Mutasi pembelian inventory tidak valid: '+row.id);
+          if(qtyIn<=0||qtyOut!==0||cost<=0||!Number.isSafeInteger(Number(row.unit_cost))||Number(row.unit_cost)<=0||cost!==qtyIn*Number(row.unit_cost))throw new Error('Mutasi pembelian inventory tidak valid: '+row.id);
           quantity+=qtyIn;value+=cost;
         }else if(row.movement_type==='sale_out'){
           if(qtyOut<=0||qtyIn!==0||quantity<qtyOut||cost<=0)throw new Error('Mutasi keluar inventory melebihi stok atau tidak valid: '+row.id);
@@ -2824,7 +2824,8 @@
         const all=await getAll('inventory_movements');
         if(all.some(row=>String(row.item_id)===String(itemId)&&row.status==='draft'))throw new Error('Masih ada draft mutasi untuk barang ini. Posting atau batalkan dahulu.');
         const position=calculateInventoryPositionFromRows(all,itemId,tanggal);
-        if(position.last_date&&tanggal<position.last_date)throw new Error('Mutasi backdate ditolak. Masukkan urutan tanggal historis dari yang paling awal.');
+        const latestPostedDate=all.filter(row=>String(row.item_id)===String(itemId)&&row.status==='posted').reduce((latest,row)=>String(row.tanggal)>latest?String(row.tanggal):latest,'');
+        if(latestPostedDate&&tanggal<latestPostedDate)throw new Error('Mutasi backdate ditolak. Masukkan urutan tanggal historis dari yang paling awal.');
         let qty_in=0,qty_out=0,unit_cost=0,total_cost=0,lines=[];
         if(movementType==='purchase_in'){
           unit_cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);
