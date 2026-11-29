@@ -29,6 +29,8 @@ const server=http.createServer((req,res)=>{
   try{
     await page.goto('http://127.0.0.1:4173/index.html',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>document.getElementById('inventoryLedgerStatus')?.textContent.includes('Barang aktif'),null,{timeout:30000});
+    const duplicateIds=await page.evaluate(()=>{const ids=Array.from(document.querySelectorAll('[id]')).map(element=>element.id);return Array.from(new Set(ids.filter((id,index)=>ids.indexOf(id)!==index)));});
+    assert.deepEqual(duplicateIds,[],'rendered application DOM must not contain duplicate element IDs');
 
     // First-run bootstrap is performed only in this isolated browser profile.
     await page.evaluate(()=>showPage('settings'));
