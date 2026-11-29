@@ -4169,13 +4169,13 @@
         return !!(current&&current.source_type==='inventory'&&current.source_id);
       };
       const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
-      const userById=new Map(appUsers.filter(user=>user.active!==false).map(user=>[String(user.id),user]));
+      const userById=new Map(appUsers.map(user=>[String(user.id),user]));
       const hasSignoffEvidence=(action,scope)=>changeHistory.some(record=>{
         const evidence=String(record.evidence_reference||record.evidence||'').trim();
         const reviewerUser=userById.get(String(record.reviewer_user_id||''));
         const reviewer=String(record.reviewer||'').trim();
         const timestamp=String(record.changed_at||'').trim();
-        const authorized=!!reviewerUser&&['admin','reviewer'].includes(reviewerUser.role)&&reviewer===reviewerUser.username&&record.reviewer_role===reviewerUser.role;
+        const authorized=!!reviewerUser&&reviewerUser.active!==false&&['admin','reviewer'].includes(reviewerUser.role)&&reviewer===reviewerUser.username&&record.reviewer_role===reviewerUser.role;
         const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
         return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches;
       });
