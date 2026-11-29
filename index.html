@@ -8371,13 +8371,16 @@ function journalPartyOptions(selected) {
       try {
         const actor=requireAppRole(['admin','accountant']);
         if(!evidence)throw new Error('Referensi bukti saldo awal wajib diisi.');
+        const effectiveDate=document.getElementById('manualJournalDate').value,lines=collectJournalEditorLines();
+        const inventoryOpeningMovements=await collectInventoryOpeningMovements(lines,effectiveDate,evidence,actor.id);
         const record = await saveOpeningBalanceVersion({
-          effective_date: document.getElementById('manualJournalDate').value,
-          reason,evidence_reference:evidence,created_by:actor.id, lines: collectJournalEditorLines(),
+          effective_date: effectiveDate,reason,evidence_reference:evidence,created_by:actor.id,lines,
+          inventory_opening_movements:inventoryOpeningMovements,
           balances: { note:'Saldo awal pembukaan melalui menu Transaksi' }
         });
         document.getElementById('openingJournalReason').value = '';
         document.getElementById('openingJournalEvidence').value = '';
+        await loadInventoryOpeningBalances();
         toast('Draft jurnal pembukaan '+record.id+' tersimpan. Belum memengaruhi laporan sampai diposting.', 'success');
         await loadAccountingWorkbench();
         await loadOpeningBalanceHistory();
