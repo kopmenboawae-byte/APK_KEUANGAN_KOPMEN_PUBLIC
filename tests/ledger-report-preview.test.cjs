@@ -32,17 +32,19 @@ const entries=[
  {id:'DRAFT',source_type:'legacy_transaction',source_id:'DRAFT-ONLY',status:'draft',tanggal:'2026-01-05'}
 ];
 let legacy=[{id:'SALE-1',import_source:'FILE',tanggal:'2026-01-02'}];
-let signoffs=[
- {action:'LEDGER_INVENTORY_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',changed_at:'2026-02-01T08:00:00Z'},
- {action:'LEDGER_SUBLEDGER_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',changed_at:'2026-02-01T08:05:00Z'},
- {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',changed_at:'2026-02-01T08:10:00Z'}
-];
+let signoffs=[];
+ const signoffUsers=[{id:'USER-REVIEWER',username:'accounting-reviewer',full_name:'Accounting Reviewer',role:'reviewer',active:true}];
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
- getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}],change_history:signoffs})[name]||[],
+ getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}],change_history:signoffs,app_users:signoffUsers})[name]||[],
  getAccountingTransactions:async()=>legacy};
 const calc=vm.runInNewContext('('+source+')',ctx);
 (async()=>{
+ signoffs=[
+ {action:'LEDGER_INVENTORY_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:00:00Z'},
+ {action:'LEDGER_SUBLEDGER_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
+ {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'}
+ ];
  const result=await calc('2026-01-02','2026-01-31');
  assert.equal(result.posted_journal_count,4);assert.equal(result.draft_journal_count,1);
  assert.equal(result.income_statement.revenue,1000);assert.equal(result.income_statement.cogs,400);
@@ -53,6 +55,26 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.balance_sheet.assets,1400);assert.equal(result.balance_sheet.total_liabilities_equity,1400);assert.equal(result.balance_sheet.balanced,true);
  assert.equal(result.readiness.ready,true);
  assert.equal(result.readiness.inventory_hpp_backed,true);
+
+ // Individual reviewer identity must resolve to an active authorized account.
+ const reviewerFixture={id:'USER-REVIEWER',username:'accounting-reviewer',full_name:'Accounting Reviewer',role:'reviewer',active:true};
+ const signoffUsers=[reviewerFixture];
+ signoffs=[
+  {action:'LEDGER_INVENTORY_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:00:00Z'},
+  {action:'LEDGER_SUBLEDGER_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
+  {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'}
+ ];
+ const authorized=await calc('2026-01-02','2026-01-31');
+ assert.equal(authorized.readiness.ready,true,'signoff must resolve to an active reviewer account');
+ signoffs[0].reviewer_user_id='UNKNOWN-USER';
+ const forgedReviewer=await calc('2026-01-02','2026-01-31');
+ assert.equal(forgedReviewer.readiness.ready,false,'free-text reviewer name without an active user identity must not authorize reports');
+ signoffs[0].reviewer_user_id='USER-REVIEWER';
+ signoffUsers[0].active=false;
+ const disabledReviewer=await calc('2026-01-02','2026-01-31');
+ assert.equal(disabledReviewer.readiness.ready,false,'disabled reviewer account must not authorize reports');
+ signoffUsers[0].active=true;
+
  const approvedSignoffs=signoffs;signoffs=[];
  const missingEvidence=await calc('2026-01-02','2026-01-31');
  assert.equal(missingEvidence.readiness.ready,false,'readiness flags without dated audit evidence must not activate official reports');
