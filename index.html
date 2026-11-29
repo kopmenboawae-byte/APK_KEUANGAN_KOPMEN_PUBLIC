@@ -2835,12 +2835,15 @@
           unit_cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);
           if(!Number.isSafeInteger(unit_cost)||unit_cost<=0)throw new Error('Harga per unit mutasi masuk wajib rupiah bulat positif.');
           qty_in=quantity;total_cost=quantity*unit_cost;if(!Number.isSafeInteger(total_cost)||!Number.isSafeInteger(position.value+total_cost))throw new Error('Nilai pembelian melampaui angka aman.');
-          const mode=(document.getElementById('inventoryPaymentMode')||{}).value||'cash';
-          if(mode==='payable'){
-            const supplierId=(document.getElementById('inventorySupplier')||{}).value||'',supplier=(await getAll('subledger_parties')).find(row=>String(row.id)===String(supplierId)&&row.type==='supplier'&&row.verification_status==='verified');
-            if(!supplier)throw new Error('Pembelian kredit wajib memilih pemasok yang sudah diverifikasi.');
-            lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'2101',debit:0,credit:total_cost,party_id:supplier.id,memo:'Hutang pembelian '+item.sku}];
-          }else lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'1101',debit:0,credit:total_cost,memo:'Pembayaran pembelian '+item.sku}];
+          if(movementType==='adjustment_in')lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Penyesuaian persediaan masuk '+item.sku},{account_code:'6198',debit:0,credit:total_cost,memo:'Selisih persediaan masuk '+item.sku}];
+          else{
+            const mode=(document.getElementById('inventoryPaymentMode')||{}).value||'cash';
+            if(mode==='payable'){
+              const supplierId=(document.getElementById('inventorySupplier')||{}).value||'',supplier=(await getAll('subledger_parties')).find(row=>String(row.id)===String(supplierId)&&row.type==='supplier'&&row.verification_status==='verified');
+              if(!supplier)throw new Error('Pembelian kredit wajib memilih pemasok yang sudah diverifikasi.');
+              lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'2101',debit:0,credit:total_cost,party_id:supplier.id,memo:'Hutang pembelian '+item.sku}];
+            }else lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'1101',debit:0,credit:total_cost,memo:'Pembayaran pembelian '+item.sku}];
+          }
         }else if(movementType==='sale_out'||movementType==='adjustment_out'){
           if(quantity>position.quantity)throw new Error('Stok tidak cukup. Tersedia '+position.quantity+' '+item.unit+'.');
           qty_out=quantity;unit_cost=position.average_cost;total_cost=Math.round(unit_cost*quantity);
@@ -2848,7 +2851,7 @@
           lines=movementType==='sale_out'?[{account_code:'5101',debit:total_cost,credit:0,memo:'HPP penjualan '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}]:[{account_code:'6198',debit:total_cost,credit:0,memo:'Selisih persediaan keluar '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}];
         }
         const now=new Date().toISOString(),id=accountingId('INV-MOV'),movement={id,item_id:item.id,tanggal,movement_type:movementType,qty_in,qty_out,unit_cost,total_cost,
-          qty_before:position.quantity,value_before:position.value,qty_after:position.quantity+qty_in-qty_out,value_after:position.value+(movementType==='purchase_in'?total_cost:-total_cost),
+          qty_before:position.quantity,value_before:position.value,qty_after:position.quantity+qty_in-qty_out,value_after:position.value+(qty_in>0?total_cost:-total_cost),
           status:'draft',evidence_reference:evidence,external_reference:evidence,source_type:'inventory',source_id:id,source_key:'INV-MOVE:'+id,created_at:now,created_by:actor.id};
         if(movement.qty_after<0||movement.value_after<0)throw new Error('Mutasi menghasilkan saldo persediaan negatif.');
         const draft=await createJournalDraft({tanggal,description:({purchase_in:'Pembelian persediaan ',sale_out:'HPP penjualan ',adjustment_in:'Penyesuaian persediaan masuk ',adjustment_out:'Penyesuaian persediaan keluar '})[movementType]+item.name,source_type:'inventory',source_id:id,source_key:movement.source_key,notes:'Mutasi '+movementType+' · '+evidence,lines,inventory_movement_record:movement});
