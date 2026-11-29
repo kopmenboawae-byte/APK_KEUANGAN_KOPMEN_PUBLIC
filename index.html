@@ -3213,7 +3213,7 @@
       const [items,movements]=await Promise.all([getAll('inventory_items'),getAll('inventory_movements')]);
       const active=items.filter(item=>item.active!==false).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
       body.innerHTML=active.map(item=>{
-        const exists=movements.some(row=>String(row.item_id)===String(item.id));
+        const exists=movements.some(row=>String(row.item_id)===String(item.id)&&['posted','draft'].includes(row.status));
         return '<tr><td>'+accountingEscapeHtml(item.sku+' — '+item.name)+(exists?'<br><small>Sudah memiliki mutasi inventory; saldo awal baru dikunci</small>':'')+'</td>'+
           '<td><input type="number" min="0" step="1" class="form-control" style="min-width:78px;text-align:right;" data-opening-inventory-qty="'+accountingEscapeHtml(item.id)+'" oninput="updateOpeningInventoryTotals()" '+(exists?'disabled':'')+' /></td>'+
           '<td><input type="number" min="0" step="1" class="form-control" style="min-width:110px;text-align:right;" data-opening-inventory-cost="'+accountingEscapeHtml(item.id)+'" oninput="updateOpeningInventoryTotals()" '+(exists?'disabled':'')+' /></td>'+
@@ -3246,7 +3246,7 @@
         const quantity=Number(rawQty),unitCost=Number(rawCost);
         if(!Number.isSafeInteger(quantity)||quantity<=0||!Number.isSafeInteger(unitCost)||unitCost<=0)throw new Error('Qty dan nilai per unit saldo awal harus diisi sebagai bilangan bulat positif untuk setiap SKU.');
         const item=items.find(row=>String(row.id)===String(itemId));if(!item)throw new Error('SKU saldo awal tidak lagi aktif: '+itemId);
-        if(allMovements.some(row=>String(row.item_id)===String(itemId)))throw new Error('SKU '+item.sku+' sudah memiliki mutasi inventory. Saldo awal tidak boleh ditambahkan setelah mutasi lain.');
+        if(allMovements.some(row=>String(row.item_id)===String(itemId)&&['posted','draft'].includes(row.status)))throw new Error('SKU '+item.sku+' sudah memiliki mutasi inventory. Saldo awal tidak boleh ditambahkan setelah mutasi lain.');
         const value=quantity*unitCost;if(!Number.isSafeInteger(value)||!Number.isSafeInteger(total+value))throw new Error('Nilai saldo awal persediaan melampaui angka aman.');
         total+=value;
         movements.push({id:accountingId('INV-OPEN'),item_id:item.id,tanggal:effectiveDate,movement_type:'opening_in',qty_in:quantity,qty_out:0,unit_cost:unitCost,total_cost:value,
