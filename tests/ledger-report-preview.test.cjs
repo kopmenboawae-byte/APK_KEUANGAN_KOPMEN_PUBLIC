@@ -24,7 +24,8 @@ const accounts=[
 ];
 const lines=[
  {id:'L1',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'1101',debit:1000,credit:0,status:'posted'},
- {id:'L2',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'3401',debit:0,credit:1000,status:'posted'},
+ {id:'L2',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'3401',debit:0,credit:2000,status:'posted'},
+ {id:'L11',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'1105',debit:1000,credit:0,status:'posted'},
  {id:'L3',journal_id:'SALE',tanggal:'2026-01-02',account_code:'1101',debit:1000,credit:0,status:'posted'},
  {id:'L4',journal_id:'SALE',tanggal:'2026-01-02',account_code:'4101',debit:0,credit:1000,status:'posted'},
  {id:'L5',journal_id:'COGS',tanggal:'2026-01-03',account_code:'5101',debit:400,credit:0,status:'posted'},
@@ -59,7 +60,7 @@ const subledgerReconciliations=[{id:'SUBREC-1',as_of_date:'2026-01-31',status:'v
 const subledgerReconciliationLines=[];
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
- getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01',journal_id:'OPEN',reason:'Saldo awal sesuai neraca saldo',evidence_reference:'OPENING-TRIAL-BALANCE',debit_total:1000,credit_total:1000,created_by:'USER-ACCOUNTANT',posted_by:'USER-ACCOUNTANT',posted_at:'2026-01-01T02:00:00Z'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines,subledger_parties:subledgerParties,bk_rekening:bkMasters,subledger_reconciliations:subledgerReconciliations,subledger_reconciliation_lines:subledgerReconciliationLines})[name]||[],
+ getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01',journal_id:'OPEN',reason:'Saldo awal sesuai neraca saldo',evidence_reference:'OPENING-TRIAL-BALANCE',debit_total:2000,credit_total:2000,created_by:'USER-ACCOUNTANT',posted_by:'USER-ACCOUNTANT',posted_at:'2026-01-01T02:00:00Z'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines,subledger_parties:subledgerParties,bk_rekening:bkMasters,subledger_reconciliations:subledgerReconciliations,subledger_reconciliation_lines:subledgerReconciliationLines})[name]||[],
  getAccountingTransactions:async()=>legacy,calculateInventoryPositionFromRows:inventoryPositionHelper,buildSubledgerReconciliationSnapshot:subledgerSnapshotHelper,accountingSnapshotFingerprint:vm.runInNewContext('('+extractFunction('accountingSnapshotFingerprint')+')')};
 const calc=vm.runInNewContext('('+source+')',ctx);
 (async()=>{
