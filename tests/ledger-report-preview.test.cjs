@@ -6,7 +6,7 @@ assert.ok(start>=0&&end>start,'ledger report engine missing');
 const source=html.slice(start,end).trim().replace(/^async function calcLedgerFinancials\(/,'async function(');
 const inventoryHelperStart=html.indexOf('function calculateInventoryPositionFromRows('),inventoryHelperEnd=html.indexOf('async function getInventoryPosition(',inventoryHelperStart);
 assert.ok(inventoryHelperStart>=0&&inventoryHelperEnd>inventoryHelperStart,'inventory position helper missing');
-const inventoryPositionHelper=vm.runInNewContext('('+html.slice(inventoryHelperStart,inventoryHelperEnd).trim()+')',{accountingIsValidDate:v=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime())});
+const inventoryPositionHelper=vm.runInNewContext('('+html.slice(inventoryHelperStart,inventoryHelperEnd).trim()+')',{accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime())});
 const accounts=[
  {code:'1101',name:'Kas Tunai',type:'asset',normal_balance:'debit'},
  {code:'1105',name:'Persediaan',type:'asset',normal_balance:'debit'},
