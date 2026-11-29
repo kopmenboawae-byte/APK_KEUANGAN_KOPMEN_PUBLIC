@@ -4427,8 +4427,8 @@
     async function calcLedgerFinancials(from,to) {
       const start=from||'0001-01-01',end=to||'9999-12-31';
       if(!accountingIsValidDate(start)||!accountingIsValidDate(end)||start>end)throw new Error('Rentang tanggal ledger tidak valid.');
-      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory,appUsers,inventoryMovements]=await Promise.all([
-        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements')
+      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory,appUsers,inventoryMovements,inventoryItems,inventoryCounts,inventoryCountLines]=await Promise.all([
+        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements'),getAll('inventory_items'),getAll('inventory_counts'),getAll('inventory_count_lines')
       ]);
       const postedLines=allLines.filter(line=>line.status==='posted'&&line.tanggal&&line.tanggal<=end);
       const periodLines=postedLines.filter(line=>line.tanggal>=start);
@@ -4494,19 +4494,32 @@
       };
       const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
       const userById=new Map(appUsers.map(user=>[String(user.id),user]));
-      const hasSignoffEvidence=(action,scope)=>changeHistory.some(record=>{
+      const hasSignoffEvidence=(action,scope,targetId,reviewerId)=>changeHistory.some(record=>{
         const evidence=String(record.evidence_reference||record.evidence||'').trim();
         const reviewerUser=userById.get(String(record.reviewer_user_id||''));
         const reviewer=String(record.reviewer||'').trim();
         const timestamp=String(record.changed_at||'').trim();
         const authorized=!!reviewerUser&&reviewerUser.active!==false&&['admin','reviewer'].includes(reviewerUser.role)&&reviewer===reviewerUser.username&&record.reviewer_role===reviewerUser.role;
         const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
-        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches;
+        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches&&(!targetId||String(record.target_id)===String(targetId))&&(!reviewerId||String(record.reviewer_user_id)===String(reviewerId));
       });
-      const inventorySignoffEvidence=hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of');
+      const verifiedInventoryCounts=inventoryCounts.filter(count=>count.status==='verified'&&count.as_of_date===end).sort((a,b)=>String(b.reviewed_at||'').localeCompare(String(a.reviewed_at||'')));
+      const inventoryCount=verifiedInventoryCounts[0]||null;
+      const countLines=inventoryCount?inventoryCountLines.filter(line=>String(line.count_id)===String(inventoryCount.id)):[];
+      const activeInventoryItems=inventoryItems.filter(item=>item.active!==false);
+      let inventoryCountMatchesLedger=!!inventoryCount&&activeInventoryItems.length>0&&countLines.length===activeInventoryItems.length;
+      if(inventoryCountMatchesLedger){
+        const countLineByItem=new Map(countLines.map(line=>[String(line.item_id),line]));
+        inventoryCountMatchesLedger=activeInventoryItems.every(item=>{
+          const line=countLineByItem.get(String(item.id));if(!line||line.status!=='verified'||Number(line.physical_quantity)!==Number(line.system_quantity)||Number(line.variance_qty)!==0)return false;
+          const current=calculateInventoryPositionFromRows(inventoryMovements,item.id,end);
+          return current.quantity===line.system_quantity&&current.value===line.system_value&&current.movement_count===line.movement_count;
+        })&&Number(inventoryCount.ledger_total_value)===countLines.reduce((n,line)=>n+Number(line.system_value||0),0);
+      }
+      const inventorySignoffEvidence=inventoryCountMatchesLedger&&hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of',inventoryCount.id,inventoryCount.reviewed_by);
       const subledgerSignoffEvidence=hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of');
       const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period');
-      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventorySignoffEvidence;
+      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryCountMatchesLedger&&inventorySignoffEvidence;
       const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerSignoffEvidence;
       const reportSignoff=settings.ledgerReportsApproved===true&&reportSignoffEvidence;
       const reasons=[];
@@ -4515,8 +4528,10 @@
       if(!trialBalanced)reasons.push('Neraca saldo ledger belum seimbang.');
       if(!balanceBalanced)reasons.push('Persamaan neraca ledger belum seimbang.');
       if(!inventoryHppBacked)reasons.push('HPP belum seluruhnya berasal dari jurnal inventory posted yang terlacak.'); 
-      if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
-      else if(!inventorySignoffEvidence)reasons.push('Bukti audit rekonsiliasi persediaan/HPP untuk tanggal laporan tidak ditemukan.');
+      if(!inventoryCount)reasons.push('Belum ada opname fisik per barang yang diverifikasi pada tanggal laporan.');
+      else if(!inventoryCountMatchesLedger)reasons.push('Hasil opname fisik tidak lagi cocok dengan snapshot inventory ledger pada tanggal laporan.');
+      else if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
+      else if(!inventorySignoffEvidence)reasons.push('Bukti audit rekonsiliasi persediaan/HPP untuk sesi opname ini tidak ditemukan.');
       if(settings.ledgerSubledgerReconciled!==true)reasons.push('Rekonsiliasi subledger anggota/pemasok/BK belum disahkan.');
       else if(!subledgerSignoffEvidence)reasons.push('Bukti audit rekonsiliasi subledger untuk tanggal laporan tidak ditemukan.');
       if(settings.ledgerReportsApproved!==true)reasons.push('Belum ada persetujuan sign-off laporan ledger.');
@@ -4529,7 +4544,7 @@
         income_statement:periodPnl,balance_sheet:{assets,liabilities,equity,current_result:ytdPnl.net_profit,total_liabilities_equity:liabilities+equity+ytdPnl.net_profit,difference:balanceDifference,balanced:balanceBalanced},
         cash_flow:{inflow:cashInflow,outflow:cashOutflow,net:cashInflow-cashOutflow},
         readiness:{ready,opening_balance_posted:openingBalancePosted,legacy_source_count:legacy.length,legacy_posted_count:legacyPostedCount,
-          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,subledger_reconciled:subledgerReconciled,report_signoff:reportSignoff,reasons}
+          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,report_signoff:reportSignoff,reasons}
       };
     }
 
