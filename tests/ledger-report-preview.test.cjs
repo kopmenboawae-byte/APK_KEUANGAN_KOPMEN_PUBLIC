@@ -155,7 +155,7 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  const pnlRows=builder(result,'labarugi').rows;
  assert.equal(pnlRows.find(x=>x.label==='Laba Bersih').value,400);
  const balanceRows=builder(result,'neraca').rows;
- assert.equal(balanceRows.find(x=>x.label==='Total Aset').value,1400);
+ assert.equal(balanceRows.find(x=>x.label==='Total Aset').value,2400,'rendered balance sheet must include opening cash and reconciled inventory');
  const cashRows=builder(result,'arus').rows;
  assert.equal(cashRows.find(x=>x.label==='Kenaikan / (Penurunan) Kas').value,800);
  const explanationRows=builder(result,'penjelasan').rows;
