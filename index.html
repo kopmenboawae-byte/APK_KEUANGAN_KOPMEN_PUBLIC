@@ -3365,6 +3365,9 @@
       if(detail.source_type==='opening_balance'&&detail.source_id){
         const allMovements=await getAll('inventory_movements');
         openingInventoryMovements=allMovements.filter(row=>String(row.journal_id)===String(id));
+        const openingVersion=(await getAll('opening_balance_versions')).find(row=>String(row.id)===String(detail.source_id));
+        const expectedOpeningIds=openingVersion&&Array.isArray(openingVersion.inventory_opening_movement_ids)?openingVersion.inventory_opening_movement_ids:[];
+        if(expectedOpeningIds.length!==openingInventoryMovements.length||expectedOpeningIds.some(expected=>!openingInventoryMovements.some(row=>String(row.id)===String(expected))))throw new Error('Daftar mutasi saldo awal tidak lengkap atau tidak tertaut.');
         const openingDebit=detail.lines.filter(line=>String(line.account_code)==='1105').reduce((n,line)=>n+Number(line.debit||0)-Number(line.credit||0),0);
         const openingValue=openingInventoryMovements.reduce((n,row)=>n+Number(row.total_cost||0),0);
         if(openingDebit<0||openingValue!==openingDebit)throw new Error('Detail opening inventory tidak sama dengan debit akun 1105.');
@@ -3563,7 +3566,9 @@
       const inventoryOpeningMovements=(Array.isArray(payload.inventory_opening_movements)?payload.inventory_opening_movements:[]).map(movement=>({...movement,source_type:'opening_balance',source_id:id,source_key:'OPENING-INVENTORY:'+id+':'+movement.item_id}));
       const inventoryOpeningTotal=inventoryOpeningMovements.reduce((n,movement)=>n+Number(movement.total_cost||0),0);
       if(inventoryDebit<0||inventoryOpeningTotal!==inventoryDebit)throw new Error('Detail saldo awal per SKU harus sama persis dengan saldo debit akun 1105.');
-      if(inventoryOpeningMovements.some(movement=>movement.movement_type!=='opening_in'||movement.status!=='draft'||!movement.evidence_reference||movement.total_cost!==movement.qty_in*movement.unit_cost))throw new Error('Data mutasi opening inventory tidak valid.');
+      if(new Set(inventoryOpeningMovements.map(movement=>String(movement.item_id))).size!==inventoryOpeningMovements.length||inventoryOpeningMovements.some(movement=>movement.movement_type!=='opening_in'||movement.status!=='draft'||!movement.evidence_reference||!Number.isSafeInteger(Number(movement.qty_in))||movement.qty_in<=0||!Number.isSafeInteger(Number(movement.unit_cost))||movement.unit_cost<=0||!Number.isSafeInteger(Number(movement.total_cost))||movement.total_cost!==movement.qty_in*movement.unit_cost))throw new Error('Data mutasi opening inventory tidak valid.');
+      const existingInventoryMovements=await getAll('inventory_movements');
+      for(const movement of inventoryOpeningMovements)if(existingInventoryMovements.some(row=>String(row.item_id)===String(movement.item_id)&&['posted','draft'].includes(row.status)))throw new Error('SKU '+movement.item_id+' sudah memiliki mutasi; saldo awal tidak dapat ditambahkan.');
       const record={id,effective_date:date,reason,evidence_reference:evidence,status:'draft',previous_version_id:previous?previous.id:null,
         balances:payload.balances||null,changed_fields:checked.lines.map(line=>line.account_code+(line.bk_rekening_id?':'+line.bk_rekening_id:'')),journal_id:journalId,debit_total:checked.debit_total,credit_total:checked.credit_total,
         inventory_opening_movement_ids:inventoryOpeningMovements.map(movement=>movement.id),created_at:now,created_by:actor.id,created_by_username:actor.username,created_by_role:actor.role};
