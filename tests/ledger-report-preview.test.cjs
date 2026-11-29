@@ -4,6 +4,9 @@ const html=fs.readFileSync('index.html','utf8');
 const start=html.indexOf('async function calcLedgerFinancials('),end=html.indexOf('async function renderLedgerReportReadiness(',start);
 assert.ok(start>=0&&end>start,'ledger report engine missing');
 const source=html.slice(start,end).trim().replace(/^async function calcLedgerFinancials\(/,'async function(');
+const inventoryHelperStart=html.indexOf('function calculateInventoryPositionFromRows('),inventoryHelperEnd=html.indexOf('async function getInventoryPosition(',inventoryHelperStart);
+assert.ok(inventoryHelperStart>=0&&inventoryHelperEnd>inventoryHelperStart,'inventory position helper missing');
+const inventoryPositionHelper=vm.runInNewContext('('+html.slice(inventoryHelperStart,inventoryHelperEnd).trim()+')',{accountingIsValidDate:v=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime())});
 const accounts=[
  {code:'1101',name:'Kas Tunai',type:'asset',normal_balance:'debit'},
  {code:'1105',name:'Persediaan',type:'asset',normal_balance:'debit'},
@@ -44,7 +47,7 @@ const inventoryCountLines=[{id:'COUNT-1::ITEM-1',count_id:'COUNT-1',item_id:'ITE
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
  getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines})[name]||[],
- getAccountingTransactions:async()=>legacy};
+ getAccountingTransactions:async()=>legacy,calculateInventoryPositionFromRows:inventoryPositionHelper};
 const calc=vm.runInNewContext('('+source+')',ctx);
 (async()=>{
  signoffs=[
