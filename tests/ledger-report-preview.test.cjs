@@ -57,8 +57,7 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.readiness.inventory_hpp_backed,true);
 
  // Individual reviewer identity must resolve to an active authorized account.
- const reviewerFixture={id:'USER-REVIEWER',username:'accounting-reviewer',full_name:'Accounting Reviewer',role:'reviewer',active:true};
- const signoffUsers=[reviewerFixture];
+ signoffUsers[0].active=true;
  signoffs=[
   {action:'LEDGER_INVENTORY_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:00:00Z'},
   {action:'LEDGER_SUBLEDGER_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
