@@ -13,7 +13,7 @@ assert.equal(a,fingerprint({period:'2026-01',journal:[{id:'J1',debit:100}]}),'sa
 assert.notEqual(a,fingerprint({period:'2026-01',journal:[{id:'J1',debit:101}]}),'changed ledger snapshot must yield different fingerprint');
 assert.match(html,/async function approveLedgerReport\(\)/,'period approval UI handler must exist');
 assert.match(html,/verifyCurrentAppUserPassword\(password,\['admin','reviewer'\]\)/,'report approval must reauthenticate an authorized reviewer');
-assert.match(html,/snapshot_fingerprint: r\.report_snapshot_fingerprint/,'approval must bind to the current ledger fingerprint');
+assert.match(html,/snapshot_fingerprint:\s*r\.report_snapshot_fingerprint/,'approval must bind to the current ledger fingerprint');
 assert.match(html,/hasSignoffEvidence\('LEDGER_REPORTS_APPROVED','period',null,null,reportSnapshotFingerprint\)/,'readiness must reject stale or missing report approval fingerprint');
 assert.match(html,/const allowedTypes=new Set\(\['asset','contra_asset','liability','equity'\]\)/,'opening journals must be restricted to balance-sheet accounts');
 assert.match(html,/evidence_reference:evidence,status:'draft'/,'opening balance versions must preserve evidence references');
