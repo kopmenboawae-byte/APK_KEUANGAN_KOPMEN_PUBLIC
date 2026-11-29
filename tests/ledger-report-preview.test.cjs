@@ -42,7 +42,7 @@ const inventoryMovements=[
  {id:'INV-COGS-1',item_id:'ITEM-1',tanggal:'2026-01-03',movement_type:'sale_out',qty_in:0,qty_out:2,unit_cost:200,total_cost:400,status:'posted',posted_at:'2026-01-03T01:00:00Z',journal_id:'COGS'}
 ];
 const inventoryItems=[{id:'ITEM-1',sku:'SKU-1',name:'Barang Uji',unit:'pcs',active:true}];
-const inventoryCounts=[{id:'COUNT-1',as_of_date:'2026-01-31',status:'verified',reviewed_by:'USER-REVIEWER',reviewer:'accounting-reviewer',reviewer_role:'reviewer',reviewed_at:'2026-02-01T08:00:00Z',evidence_reference:'INV-COUNT-FINAL',ledger_total_value:600}];
+const inventoryCounts=[{id:'COUNT-1',as_of_date:'2026-01-31',status:'verified',reviewed_by:'USER-REVIEWER',reviewer:'accounting-reviewer',reviewer_role:'reviewer',reviewed_at:'2026-02-01T08:00:00Z',evidence_reference:'INV-COUNT-FINAL',ledger_total_value:600,ledger_total_quantity:3}];
 const inventoryCountLines=[{id:'COUNT-1::ITEM-1',count_id:'COUNT-1',item_id:'ITEM-1',system_quantity:3,system_value:600,movement_count:2,physical_quantity:3,variance_qty:0,status:'verified'}];
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
