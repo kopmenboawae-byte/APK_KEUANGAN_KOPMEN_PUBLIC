@@ -25,7 +25,7 @@ const server=http.createServer((req,res)=>{
   const pageErrors=[],vendorFailures=[];
   page.on('pageerror',error=>pageErrors.push(error.message));
   page.on('requestfailed',request=>{if(request.url().includes('/vendor/'))vendorFailures.push(request.url()+' '+request.failure()?.errorText);});
-  page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('E2E void draft with source evidence'):dialog.accept());
+  page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('Automated test reason'):dialog.accept());
   try{
     await page.goto('http://127.0.0.1:4173/index.html',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>document.getElementById('inventoryLedgerStatus')?.textContent.includes('Barang aktif'),null,{timeout:30000});
