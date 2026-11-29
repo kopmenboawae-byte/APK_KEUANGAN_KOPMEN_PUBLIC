@@ -4572,8 +4572,8 @@
     async function calcLedgerFinancials(from,to) {
       const start=from||'0001-01-01',end=to||'9999-12-31';
       if(!accountingIsValidDate(start)||!accountingIsValidDate(end)||start>end)throw new Error('Rentang tanggal ledger tidak valid.');
-      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory,appUsers,inventoryMovements,inventoryItems,inventoryCounts,inventoryCountLines]=await Promise.all([
-        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements'),getAll('inventory_items'),getAll('inventory_counts'),getAll('inventory_count_lines')
+      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory,appUsers,inventoryMovements,inventoryItems,inventoryCounts,inventoryCountLines,subledgerParties,bkMasters,subledgerReconciliations,subledgerReconciliationLines]=await Promise.all([
+        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements'),getAll('inventory_items'),getAll('inventory_counts'),getAll('inventory_count_lines'),getAll('subledger_parties'),getAll('bk_rekening'),getAll('subledger_reconciliations'),getAll('subledger_reconciliation_lines')
       ]);
       const postedLines=allLines.filter(line=>line.status==='posted'&&line.tanggal&&line.tanggal<=end);
       const periodLines=postedLines.filter(line=>line.tanggal>=start);
@@ -4664,10 +4664,17 @@
         })&&Number(inventoryCount.ledger_total_value)===countLines.reduce((n,line)=>n+Number(line.system_value||0),0)&&Number(inventoryCount.ledger_total_quantity)===countLines.reduce((n,line)=>n+Number(line.system_quantity||0),0);
       }
       const inventorySignoffEvidence=inventoryCountMatchesLedger&&hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of',inventoryCount.id,inventoryCount.reviewed_by);
-      const subledgerSignoffEvidence=hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of');
+      const reviewedSubledgerReconciliations=subledgerReconciliations.filter(record=>['verified','variance'].includes(record.status)&&record.as_of_date===end).sort((a,b)=>String(b.reviewed_at||'').localeCompare(String(a.reviewed_at||'')));
+      const latestSubledgerReconciliation=reviewedSubledgerReconciliations[0]||null;
+      const subledgerReconciliation=latestSubledgerReconciliation&&latestSubledgerReconciliation.status==='verified'?latestSubledgerReconciliation:null;
+      const currentSubledgerSnapshot=buildSubledgerReconciliationSnapshot(postedLines,subledgerParties,bkMasters,end);
+      const storedSubledgerLines=subledgerReconciliation?subledgerReconciliationLines.filter(line=>String(line.reconciliation_id)===String(subledgerReconciliation.id)):[];
+      const storedSubledgerLinesMatch=!!subledgerReconciliation&&storedSubledgerLines.length===currentSubledgerSnapshot.lines.length&&currentSubledgerSnapshot.lines.every(expected=>storedSubledgerLines.some(actual=>actual.account_code===expected.account_code&&String(actual.reference_id)===String(expected.reference_id)&&actual.balance===expected.balance&&actual.line_count===expected.line_count&&actual.name===expected.name&&actual.code===expected.code));
+      const subledgerCountMatchesLedger=!!subledgerReconciliation&&subledgerReconciliation.snapshot_ready===true&&currentSubledgerSnapshot.ready&&subledgerReconciliation.snapshot_json===JSON.stringify(currentSubledgerSnapshot)&&storedSubledgerLinesMatch;
+      const subledgerSignoffEvidence=subledgerCountMatchesLedger&&hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of',subledgerReconciliation.id,subledgerReconciliation.reviewed_by);
       const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period');
       const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryCountMatchesLedger&&inventorySignoffEvidence;
-      const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerSignoffEvidence;
+      const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerCountMatchesLedger&&subledgerSignoffEvidence;
       const reportSignoff=settings.ledgerReportsApproved===true&&reportSignoffEvidence;
       const reasons=[];
       if(!openingBalancePosted)reasons.push('Jurnal saldo pembuka belum diposting.');
@@ -4679,8 +4686,10 @@
       else if(!inventoryCountMatchesLedger)reasons.push('Hasil opname fisik tidak lagi cocok dengan snapshot inventory ledger pada tanggal laporan.');
       else if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
       else if(!inventorySignoffEvidence)reasons.push('Bukti audit rekonsiliasi persediaan/HPP untuk sesi opname ini tidak ditemukan.');
-      if(settings.ledgerSubledgerReconciled!==true)reasons.push('Rekonsiliasi subledger anggota/pemasok/BK belum disahkan.');
-      else if(!subledgerSignoffEvidence)reasons.push('Bukti audit rekonsiliasi subledger untuk tanggal laporan tidak ditemukan.');
+      if(!subledgerReconciliation)reasons.push(latestSubledgerReconciliation&&latestSubledgerReconciliation.status==='variance'?'Snapshot subledger terbaru menemukan pengecualian yang belum diselesaikan.':'Belum ada snapshot rekonsiliasi subledger yang diverifikasi pada tanggal laporan.');
+      else if(!subledgerCountMatchesLedger)reasons.push('Snapshot subledger tidak lagi cocok dengan jurnal posted atau master pihak pada tanggal laporan.');
+      else if(settings.ledgerSubledgerReconciled!==true)reasons.push('Rekonsiliasi subledger anggota/pemasok/BK belum disahkan.');
+      else if(!subledgerSignoffEvidence)reasons.push('Bukti audit rekonsiliasi subledger untuk sesi ini tidak ditemukan.');
       if(settings.ledgerReportsApproved!==true)reasons.push('Belum ada persetujuan sign-off laporan ledger.');
       else if(!reportSignoffEvidence)reasons.push('Bukti audit persetujuan laporan untuk rentang tanggal ini tidak ditemukan.');
       if(!postedEntries.length)reasons.push('Belum ada jurnal posted.');
@@ -4691,7 +4700,7 @@
         income_statement:periodPnl,balance_sheet:{assets,liabilities,equity,current_result:ytdPnl.net_profit,total_liabilities_equity:liabilities+equity+ytdPnl.net_profit,difference:balanceDifference,balanced:balanceBalanced},
         cash_flow:{inflow:cashInflow,outflow:cashOutflow,net:cashInflow-cashOutflow},
         readiness:{ready,opening_balance_posted:openingBalancePosted,legacy_source_count:legacy.length,legacy_posted_count:legacyPostedCount,
-          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,report_signoff:reportSignoff,reasons}
+          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,subledger_reconciliation_verified:!!subledgerReconciliation,subledger_reconciliation_matches_ledger:subledgerCountMatchesLedger,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null,report_signoff:reportSignoff,reasons}
       };
     }
 
