@@ -3318,18 +3318,18 @@
           if(inventoryMovements.length)stores.push('inventory_movements');
           if((openingVersion||bkRecord||inventoryMovements.length)&&db.objectStoreNames.contains('audit_log'))stores.push('audit_log');
           tx=db.transaction(stores,'readwrite');
-          tx.objectStore('journal_entries').add(header);
-          lines.forEach(line=>tx.objectStore('journal_lines').add(line));
+          const headerReq=tx.objectStore('journal_entries').add(header);headerReq.onerror=()=>reject(headerReq.error||new Error('Header jurnal tidak dapat disimpan.'));
+          lines.forEach(line=>{const lineReq=tx.objectStore('journal_lines').add(line);lineReq.onerror=()=>reject(lineReq.error||new Error('Baris jurnal tidak dapat disimpan: '+line.id));});
           if(openingVersion){
-            tx.objectStore('opening_balance_versions').add(openingVersion);
+            const openingReq=tx.objectStore('opening_balance_versions').add(openingVersion);openingReq.onerror=()=>reject(openingReq.error||new Error('Versi saldo awal tidak dapat disimpan.'));
             if(stores.includes('audit_log'))tx.objectStore('audit_log').add({waktu:now,aksi:'BUAT_VERSI_SALDO_AWAL',target_id:openingVersion.id,keterangan:openingVersion.reason});
           }
           if(bkRecord){
-            tx.objectStore('bk_accountability').add(bkRecord);
+            const bkReq=tx.objectStore('bk_accountability').add(bkRecord);bkReq.onerror=()=>reject(bkReq.error||new Error('Subledger BK tidak dapat disimpan.'));
             if(stores.includes('audit_log'))tx.objectStore('audit_log').add({waktu:now,aksi:'BUAT_DRAFT_SUBLEDGER_BK',target_id:bkRecord.id,keterangan:bkRecord.description||bkRecord.kind});
           }
           inventoryMovements.forEach(movement=>{
-            tx.objectStore('inventory_movements').add(movement);
+            const movementReq=tx.objectStore('inventory_movements').add(movement);movementReq.onerror=()=>reject(movementReq.error||new Error('Mutasi inventory tidak dapat disimpan: '+movement.id));
             if(stores.includes('audit_log'))tx.objectStore('audit_log').add({waktu:now,aksi:'INVENTORY_MOVEMENT_DRAFT_CREATED',target_id:movement.id,keterangan:movement.movement_type+' · '+movement.evidence_reference+' · jurnal '+id});
           });
           tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Penyimpanan draft jurnal gagal'));tx.onabort=()=>reject(tx.error||new Error('Penyimpanan draft jurnal dibatalkan'));
