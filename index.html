@@ -1769,7 +1769,7 @@
 <form id="inventoryMovementForm" onsubmit="saveInventoryMovementDraft(event)">
 <div class="form-group"><label>Barang *</label><select id="inventoryMovementItem" class="form-control" required onchange="updateInventoryMovementPreview()"><option value="">Pilih barang</option></select></div>
 <div class="form-group"><label>Tanggal mutasi *</label><input id="inventoryMovementDate" type="date" class="form-control" required /></div>
-<div class="form-group"><label>Jenis mutasi *</label><select id="inventoryMovementType" class="form-control" required onchange="updateInventoryMovementFields()"><option value="purchase_in">Pembelian masuk</option><option value="sale_out">Barang terjual / HPP</option></select></div>
+<div class="form-group"><label>Jenis mutasi *</label><select id="inventoryMovementType" class="form-control" required onchange="updateInventoryMovementFields()"><option value="purchase_in">Pembelian masuk</option><option value="sale_out">Barang terjual / HPP</option><option value="adjustment_in">Penyesuaian stok masuk</option><option value="adjustment_out">Penyesuaian stok keluar</option></select></div>
 <div class="form-group"><label>Jumlah *</label><input id="inventoryMovementQty" type="number" min="1" step="1" class="form-control" required oninput="updateInventoryMovementPreview()" /></div>
 <div class="form-group" id="inventoryUnitCostField"><label>Harga per unit pembelian (Rp) *</label><input id="inventoryMovementUnitCost" type="number" min="1" step="1" class="form-control" oninput="updateInventoryMovementPreview()" /></div>
 <div class="form-group" id="inventoryPaymentField"><label>Pembayaran pembelian *</label><select id="inventoryPaymentMode" class="form-control" onchange="updateInventoryMovementFields()"><option value="cash">Tunai / Kas</option><option value="payable">Hutang pemasok</option></select></div>
@@ -1779,7 +1779,28 @@
 <button class="btn btn-primary btn-sm" type="submit">Buat Draft Mutasi & Jurnal</button></form></div></div>
 <div class="card-title" style="margin-top:16px;">Kartu stok per barang</div>
 <div id="inventoryItemSummary" style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">Pilih barang.</div>
-<div class="table-wrap" style="max-height:260px;"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th class="text-right">Masuk</th><th class="text-right">Keluar</th><th class="text-right">Biaya / Nilai</th><th>Status</th><th>Jurnal</th></tr></thead><tbody id="inventoryMovementBody"></tbody></table></div></div>
+<div class="table-wrap" style="max-height:260px;"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th class="text-right">Masuk</th><th class="text-right">Keluar</th><th class="text-right">Biaya / Nilai</th><th>Status</th><th>Jurnal</th></tr></thead><tbody id="inventoryMovementBody"></tbody></table></div>
+<div class="card-title" style="margin-top:18px;">Opname Fisik & Rekonsiliasi Persediaan</div>
+<p style="font-size:.76rem;color:var(--muted);">Buat sesi opname pada tanggal cut-off, masukkan kuantitas fisik setiap SKU, lalu reviewer terautentikasi memverifikasi hasil. Selisih tidak otomatis dijurnal; buat mutasi penyesuaian dengan bukti dan lakukan opname ulang. Persetujuan hanya tercatat jika seluruh kuantitas cocok dengan ledger pada tanggal tersebut.</p>
+<form id="inventoryCountStartForm" onsubmit="startInventoryCount(event)">
+<div class="grid-2">
+<div class="form-group"><label>Tanggal cut-off opname *</label><input id="inventoryCountDate" type="date" class="form-control" required /></div>
+<div class="form-group"><label>Referensi lembar opname / bukti awal *</label><input id="inventoryCountEvidence" class="form-control" maxlength="160" required placeholder="Nomor berita acara / lembar hitung" /></div>
+</div>
+<button class="btn btn-outline btn-sm" type="submit">Buat Sesi Opname</button>
+</form>
+<div class="form-group" style="margin-top:10px;"><label>Pilih sesi opname</label><select id="inventoryCountSelect" class="form-control" onchange="loadInventoryCountReview()"><option value="">Belum ada sesi</option></select></div>
+<div id="inventoryCountStatus" role="status" style="font-size:.78rem;color:var(--muted);margin:8px 0;">Belum ada sesi opname.</div>
+<div id="inventoryCountReviewPanel" style="display:none;">
+<div class="table-wrap" style="max-height:320px;"><table><thead><tr><th>SKU / Barang</th><th class="text-right">Qty Ledger</th><th class="text-right">Qty Fisik *</th><th class="text-right">Biaya Rata-rata</th><th class="text-right">Selisih</th></tr></thead><tbody id="inventoryCountLinesBody"></tbody></table></div>
+<button class="btn btn-outline btn-sm" type="button" onclick="saveInventoryCountLines()">Simpan Hasil Hitung</button>
+<div class="grid-2" style="margin-top:10px;">
+<div class="form-group"><label>Password reviewer (konfirmasi) *</label><input id="inventoryCountReviewerPassword" type="password" class="form-control" maxlength="128" autocomplete="current-password" /></div>
+<div class="form-group"><label>Referensi bukti final *</label><input id="inventoryCountVerificationEvidence" class="form-control" maxlength="160" placeholder="Berita acara ditandatangani / lampiran" /></div>
+</div>
+<button class="btn btn-primary btn-sm" type="button" onclick="verifyInventoryCount()">Verifikasi Opname & Rekonsiliasi</button>
+</div>
+</div>
 <section class="card" id="tutupJurnalSection">
       <p style="font-size:.78rem;color:var(--warning);">Catatan: indikator kas pada tutup jurnal ini masih dihitung dari transaksi legacy. Bon Kas baru yang dicatat melalui subledger dan jurnal belum otomatis masuk indikator ini. Gunakan sebagai checklist kas sementara, bukan saldo kas resmi.</p>
 
@@ -2464,8 +2485,8 @@
   <script>
     // ===================== CONFIG & CONSTANTS =====================
     const DB_NAME = 'LUDJU_REPORT_DB';
-    const DB_VERSION = 16; // v16: indeks unik source_key untuk mutasi inventory
-    const APP_VERSION = '1.10.17-Pro';
+    const DB_VERSION = 17; // v17: sesi opname dan detail hitung inventory
+    const APP_VERSION = '1.10.18-Pro';
     const FS_HANDLE_ID = 'fs_backup_dir';
 
     /**
@@ -2691,6 +2712,8 @@
           addStore('import_staging',{keyPath:'id'},[['batch_id','batch_id',false],['status','status',false]]);
           addStore('change_history',{keyPath:'id',autoIncrement:true},[['target_id','target_id',false],['changed_at','changed_at',false]]);
           addStore('app_users',{keyPath:'id'},[['username','username',true],['role','role',false],['active','active',false]]);
+          addStore('inventory_counts',{keyPath:'id'},[['as_of_date','as_of_date',false],['status','status',false]]);
+          addStore('inventory_count_lines',{keyPath:'id'},[['count_id','count_id',false],['item_id','item_id',false]]);
           // v13: indeks gabungan untuk query Buku Besar tanpa memuat seluruh ledger.
           const upgradeTx = e.target.transaction;
           const jlStore = upgradeTx.objectStore('journal_lines');
@@ -2734,9 +2757,9 @@
     // ===================== ACCOUNTING LEDGER FOUNDATION =====================
     // Existing legacy transactions are preserved and are never auto-posted.
     const ACCOUNTING_DEFAULT_ACCOUNTS = [
-      ['1101','Kas Tunai','asset','debit','Aset Lancar','active'],['1102','Bank','asset','debit','Aset Lancar','active'],['1103','Piutang Settlement QRIS','asset','debit','Aset Lancar','active'],['1104','Piutang Usaha Anggota','asset','debit','Aset Lancar','active'],['1105','Persediaan Barang Dagang','asset','debit','Aset Lancar','active'],['1106','Uang Muka / Bon Kas','asset','debit','Aset Lancar','active'],['1107','Simpanan / Deposito Sibuhar','asset','debit','Aset Lancar','active'],['1108','Uang Muka Pemasok','asset','debit','Aset Lancar','active'],['1201','Inventaris / Aset Tetap','asset','debit','Aset Tetap','active'],['1291','Akumulasi Penyusutan Inventaris','contra_asset','credit','Aset Tetap','active'],['2101','Hutang Usaha / Pemasok','liability','credit','Liabilitas Jangka Pendek','active'],['2102','Uang Muka Pelanggan','liability','credit','Liabilitas Jangka Pendek','active'],['2103','Titipan Pihak Ketiga','liability','credit','Liabilitas Jangka Pendek','needs_review'],['2104','Pinjaman / Utang Pihak Lain','liability','credit','Liabilitas','needs_review'],['3101','Simpanan Pokok Anggota','equity','credit','Ekuitas','needs_review'],['3102','Simpanan Wajib Anggota','equity','credit','Ekuitas','needs_review'],['3201','Modal Penyerta','equity','credit','Ekuitas','needs_review'],['3301','Cadangan Koperasi','equity','credit','Ekuitas','active'],['3401','SHU Belum Dibagi / Ditahan','equity','credit','Ekuitas','active'],['4101','Penjualan Barang','revenue','credit','Pendapatan','active'],['4190','Pendapatan Operasional Lain','revenue','credit','Pendapatan','active'],['4191','Retur / Pengurang Penjualan','contra_revenue','debit','Pendapatan','active'],['4199','Pendapatan Lain-lain','revenue','credit','Pendapatan','needs_review'],['5101','Harga Pokok Penjualan','expense','debit','Beban Pokok','active'],['6101','Beban Operasional','expense','debit','Beban','active'],['6102','Beban Gaji / Imbalan','expense','debit','Beban','active'],['6103','Beban Transportasi','expense','debit','Beban','active'],['6104','Beban Administrasi Bank / MDR','expense','debit','Beban','active'],['6105','Beban Penyusutan','expense','debit','Beban','active'],['6199','Beban Lain-lain','expense','debit','Beban','needs_review']
+      ['1101','Kas Tunai','asset','debit','Aset Lancar','active'],['1102','Bank','asset','debit','Aset Lancar','active'],['1103','Piutang Settlement QRIS','asset','debit','Aset Lancar','active'],['1104','Piutang Usaha Anggota','asset','debit','Aset Lancar','active'],['1105','Persediaan Barang Dagang','asset','debit','Aset Lancar','active'],['1106','Uang Muka / Bon Kas','asset','debit','Aset Lancar','active'],['1107','Simpanan / Deposito Sibuhar','asset','debit','Aset Lancar','active'],['1108','Uang Muka Pemasok','asset','debit','Aset Lancar','active'],['1201','Inventaris / Aset Tetap','asset','debit','Aset Tetap','active'],['1291','Akumulasi Penyusutan Inventaris','contra_asset','credit','Aset Tetap','active'],['2101','Hutang Usaha / Pemasok','liability','credit','Liabilitas Jangka Pendek','active'],['2102','Uang Muka Pelanggan','liability','credit','Liabilitas Jangka Pendek','active'],['2103','Titipan Pihak Ketiga','liability','credit','Liabilitas Jangka Pendek','needs_review'],['2104','Pinjaman / Utang Pihak Lain','liability','credit','Liabilitas','needs_review'],['3101','Simpanan Pokok Anggota','equity','credit','Ekuitas','needs_review'],['3102','Simpanan Wajib Anggota','equity','credit','Ekuitas','needs_review'],['3201','Modal Penyerta','equity','credit','Ekuitas','needs_review'],['3301','Cadangan Koperasi','equity','credit','Ekuitas','active'],['3401','SHU Belum Dibagi / Ditahan','equity','credit','Ekuitas','active'],['4101','Penjualan Barang','revenue','credit','Pendapatan','active'],['4190','Pendapatan Operasional Lain','revenue','credit','Pendapatan','active'],['4191','Retur / Pengurang Penjualan','contra_revenue','debit','Pendapatan','active'],['4192','Pendapatan Penyesuaian Persediaan','revenue','credit','Pendapatan','active'],['4199','Pendapatan Lain-lain','revenue','credit','Pendapatan','needs_review'],['5101','Harga Pokok Penjualan','expense','debit','Beban Pokok','active'],['6101','Beban Operasional','expense','debit','Beban','active'],['6102','Beban Gaji / Imbalan','expense','debit','Beban','active'],['6103','Beban Transportasi','expense','debit','Beban','active'],['6104','Beban Administrasi Bank / MDR','expense','debit','Beban','active'],['6105','Beban Penyusutan','expense','debit','Beban','active'],['6198','Beban Selisih Persediaan','expense','debit','Beban','active'],['6199','Beban Lain-lain','expense','debit','Beban','needs_review']
     ].map(([code,name,type,normal_balance,group,classification_status]) => ({code,name,type,normal_balance,group,classification_status,active:true,system:true}));
-    const LEDGER_BACKUP_STORES = ["chart_accounts","journal_entries","journal_lines","opening_balance_versions","accounting_periods","payment_accounts","settlements","subledger_parties","bk_accountability","inventory_items","inventory_movements","import_staging","change_history","app_users"];
+    const LEDGER_BACKUP_STORES = ["chart_accounts","journal_entries","journal_lines","opening_balance_versions","accounting_periods","payment_accounts","settlements","subledger_parties","bk_accountability","inventory_items","inventory_movements","inventory_counts","inventory_count_lines","import_staging","change_history","app_users"];
 
     // ===================== INVENTORY SUBLEDGER =====================
     function calculateInventoryPositionFromRows(rows,itemId,asOfDate) {
@@ -2746,10 +2769,10 @@
       for(const row of movements){
         const qtyIn=Number(row.qty_in)||0,qtyOut=Number(row.qty_out)||0,cost=Number(row.total_cost)||0;
         if(!accountingIsValidDate(row.tanggal)||!Number.isSafeInteger(qtyIn)||!Number.isSafeInteger(qtyOut)||qtyIn<0||qtyOut<0||(qtyIn>0&&qtyOut>0)||!Number.isSafeInteger(cost)||cost<0)throw new Error('Mutasi inventory posted tidak valid: '+row.id);
-        if(row.movement_type==='purchase_in'){
-          if(qtyIn<=0||qtyOut!==0||cost<=0||!Number.isSafeInteger(Number(row.unit_cost))||Number(row.unit_cost)<=0||cost!==qtyIn*Number(row.unit_cost))throw new Error('Mutasi pembelian inventory tidak valid: '+row.id);
+        if(row.movement_type==='purchase_in'||row.movement_type==='adjustment_in'){
+          if(qtyIn<=0||qtyOut!==0||cost<=0||!Number.isSafeInteger(Number(row.unit_cost))||Number(row.unit_cost)<=0||cost!==qtyIn*Number(row.unit_cost))throw new Error('Mutasi masuk inventory tidak valid: '+row.id);
           quantity+=qtyIn;value+=cost;
-        }else if(row.movement_type==='sale_out'){
+        }else if(row.movement_type==='sale_out'||row.movement_type==='adjustment_out'){
           if(qtyOut<=0||qtyIn!==0||quantity<qtyOut||cost<=0)throw new Error('Mutasi keluar inventory melebihi stok atau tidak valid: '+row.id);
           const expectedCost=Math.round((value/quantity)*qtyOut);
           if(Math.abs(expectedCost-cost)>1)throw new Error('HPP mutasi tidak konsisten dengan rata-rata bergerak: '+row.id);
@@ -2775,7 +2798,7 @@
       if(status)status.textContent='Barang aktif: '+active.length+' · Mutasi tercatat: '+movements.length+' · Metode biaya: rata-rata bergerak · Jurnal tetap draft sampai diposting.';
       const body=document.getElementById('inventoryMovementBody');
       const rows=selected?movements.filter(row=>String(row.item_id)===String(selected)).sort((a,b)=>String(b.tanggal).localeCompare(String(a.tanggal))||String(b.created_at).localeCompare(String(a.created_at))):[];
-      if(body)body.innerHTML=rows.map(row=>'<tr><td>'+accountingEscapeHtml(row.tanggal)+'</td><td>'+accountingEscapeHtml(row.movement_type==='purchase_in'?'Pembelian masuk':'Penjualan / HPP')+'</td><td class="text-right">'+(row.qty_in||0)+'</td><td class="text-right">'+(row.qty_out||0)+'</td><td class="text-right">'+formatRp(row.total_cost||0)+'</td><td>'+accountingEscapeHtml(row.status)+'</td><td>'+accountingEscapeHtml(row.journal_id||'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">Belum ada mutasi untuk barang ini.</td></tr>';
+      if(body)body.innerHTML=rows.map(row=>'<tr><td>'+accountingEscapeHtml(row.tanggal)+'</td><td>'+accountingEscapeHtml(({purchase_in:'Pembelian masuk',sale_out:'Penjualan / HPP',adjustment_in:'Penyesuaian masuk',adjustment_out:'Penyesuaian keluar'})[row.movement_type]||row.movement_type)+'</td><td class="text-right">'+(row.qty_in||0)+'</td><td class="text-right">'+(row.qty_out||0)+'</td><td class="text-right">'+formatRp(row.total_cost||0)+'</td><td>'+accountingEscapeHtml(row.status)+'</td><td>'+accountingEscapeHtml(row.journal_id||'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">Belum ada mutasi untuk barang ini.</td></tr>';
       const summary=document.getElementById('inventoryItemSummary');
       if(summary&&selected){const item=active.find(row=>String(row.id)===String(selected));try{const position=await getInventoryPosition(selected,todayStr());summary.textContent=(item?item.sku+' — '+item.name+' · ':'')+'Saldo posted '+position.quantity+' '+(item?item.unit:'')+' · Nilai '+formatRp(position.value)+' · Rata-rata '+formatRp(Math.round(position.average_cost))+' / unit · per '+formatTgl(todayStr());}catch(error){summary.textContent='Kartu stok tidak konsisten: '+error.message;}}
       else if(summary)summary.textContent='Pilih barang untuk melihat saldo dan mutasinya.';
@@ -2796,8 +2819,10 @@
       }catch(error){toast('Master barang ditolak: '+error.message,'error');}
     }
     function updateInventoryMovementFields() {
-      const type=(document.getElementById('inventoryMovementType')||{}).value||'purchase_in',purchase=type==='purchase_in';
-      ['inventoryUnitCostField','inventoryPaymentField'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=purchase?'block':'none';});
+      const type=(document.getElementById('inventoryMovementType')||{}).value||'purchase_in',purchase=type==='purchase_in',inbound=purchase||type==='adjustment_in';
+      const unitCostField=document.getElementById('inventoryUnitCostField'),paymentField=document.getElementById('inventoryPaymentField');
+      if(unitCostField)unitCostField.style.display=inbound?'block':'none';
+      if(paymentField)paymentField.style.display=purchase?'block':'none';
       const supplierField=document.getElementById('inventorySupplierField'),mode=(document.getElementById('inventoryPaymentMode')||{}).value||'cash';
       if(supplierField)supplierField.style.display=purchase&&mode==='payable'?'block':'none';updateInventoryMovementPreview();
     }
@@ -2807,8 +2832,8 @@
       const type=(document.getElementById('inventoryMovementType')||{}).value||'purchase_in';
       if(!itemId||!Number.isSafeInteger(qty)||qty<=0){host.textContent='Pilih barang dan jumlah unit yang valid.';return;}
       try{const position=await getInventoryPosition(itemId,(document.getElementById('inventoryMovementDate')||{}).value||todayStr());
-        if(type==='sale_out'){if(qty>position.quantity)throw new Error('Stok tersedia hanya '+position.quantity+'.');host.textContent='Stok sebelum: '+position.quantity+' · Rata-rata: '+formatRp(Math.round(position.average_cost))+' / unit · Estimasi HPP: '+formatRp(Math.round(position.average_cost*qty))+'.';}
-        else{const cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);host.textContent='Stok sebelum: '+position.quantity+' · Nilai sebelum: '+formatRp(position.value)+' · Nilai pembelian: '+formatRp(qty*cost)+'.';}
+        if(type==='sale_out'||type==='adjustment_out'){if(qty>position.quantity)throw new Error('Stok tersedia hanya '+position.quantity+'.');host.textContent='Stok sebelum: '+position.quantity+' · Rata-rata: '+formatRp(Math.round(position.average_cost))+' / unit · Nilai mutasi keluar: '+formatRp(Math.round(position.average_cost*qty))+'.';}
+        else{const cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);host.textContent='Stok sebelum: '+position.quantity+' · Nilai sebelum: '+formatRp(position.value)+' · Nilai mutasi masuk: '+formatRp(qty*cost)+'.';}
       }catch(error){host.textContent='Tidak dapat menghitung mutasi: '+error.message;}
     }
     async function saveInventoryMovementDraft(event) {
@@ -2820,40 +2845,168 @@
         const items=await getAll('inventory_items'),item=items.find(row=>String(row.id)===String(itemId)&&row.active!==false);
         if(!item)throw new Error('Pilih barang aktif.');
         if(!accountingIsValidDate(tanggal)||!Number.isSafeInteger(quantity)||quantity<=0||!evidence)throw new Error('Tanggal, jumlah unit bulat positif, dan referensi bukti wajib valid.');
-        if(!['purchase_in','sale_out'].includes(movementType))throw new Error('Jenis mutasi tidak didukung.');
+        if(!['purchase_in','sale_out','adjustment_in','adjustment_out'].includes(movementType))throw new Error('Jenis mutasi tidak didukung.');
         const all=await getAll('inventory_movements');
         if(all.some(row=>String(row.item_id)===String(itemId)&&row.status==='draft'))throw new Error('Masih ada draft mutasi untuk barang ini. Posting atau batalkan dahulu.');
         const position=calculateInventoryPositionFromRows(all,itemId,tanggal);
         const latestPostedDate=all.filter(row=>String(row.item_id)===String(itemId)&&row.status==='posted').reduce((latest,row)=>String(row.tanggal)>latest?String(row.tanggal):latest,'');
         if(latestPostedDate&&tanggal<latestPostedDate)throw new Error('Mutasi backdate ditolak. Masukkan urutan tanggal historis dari yang paling awal.');
         let qty_in=0,qty_out=0,unit_cost=0,total_cost=0,lines=[];
-        if(movementType==='purchase_in'){
+        if(movementType==='purchase_in'||movementType==='adjustment_in'){
           unit_cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);
-          if(!Number.isSafeInteger(unit_cost)||unit_cost<=0)throw new Error('Harga per unit pembelian wajib rupiah bulat positif.');
+          if(!Number.isSafeInteger(unit_cost)||unit_cost<=0)throw new Error('Harga per unit mutasi masuk wajib rupiah bulat positif.');
           qty_in=quantity;total_cost=quantity*unit_cost;if(!Number.isSafeInteger(total_cost)||!Number.isSafeInteger(position.value+total_cost))throw new Error('Nilai pembelian melampaui angka aman.');
-          const mode=(document.getElementById('inventoryPaymentMode')||{}).value||'cash';
-          if(mode==='payable'){
-            const supplierId=(document.getElementById('inventorySupplier')||{}).value||'',supplier=(await getAll('subledger_parties')).find(row=>String(row.id)===String(supplierId)&&row.type==='supplier'&&row.verification_status==='verified');
-            if(!supplier)throw new Error('Pembelian kredit wajib memilih pemasok yang sudah diverifikasi.');
-            lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'2101',debit:0,credit:total_cost,party_id:supplier.id,memo:'Hutang pembelian '+item.sku}];
-          }else lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'1101',debit:0,credit:total_cost,memo:'Pembayaran pembelian '+item.sku}];
-        }else{
+          if(movementType==='adjustment_in')lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Penyesuaian persediaan masuk '+item.sku},{account_code:'4192',debit:0,credit:total_cost,memo:'Pendapatan penyesuaian persediaan '+item.sku}];
+          else{
+            const mode=(document.getElementById('inventoryPaymentMode')||{}).value||'cash';
+            if(mode==='payable'){
+              const supplierId=(document.getElementById('inventorySupplier')||{}).value||'',supplier=(await getAll('subledger_parties')).find(row=>String(row.id)===String(supplierId)&&row.type==='supplier'&&row.verification_status==='verified');
+              if(!supplier)throw new Error('Pembelian kredit wajib memilih pemasok yang sudah diverifikasi.');
+              lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'2101',debit:0,credit:total_cost,party_id:supplier.id,memo:'Hutang pembelian '+item.sku}];
+            }else lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'1101',debit:0,credit:total_cost,memo:'Pembayaran pembelian '+item.sku}];
+          }
+        }else if(movementType==='sale_out'||movementType==='adjustment_out'){
           if(quantity>position.quantity)throw new Error('Stok tidak cukup. Tersedia '+position.quantity+' '+item.unit+'.');
           qty_out=quantity;unit_cost=position.average_cost;total_cost=Math.round(unit_cost*quantity);
-          if(!Number.isSafeInteger(total_cost)||total_cost<=0)throw new Error('HPP hasil rata-rata bergerak tidak valid.');
-          lines=[{account_code:'5101',debit:total_cost,credit:0,memo:'HPP penjualan '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}];
+          if(!Number.isSafeInteger(total_cost)||total_cost<=0)throw new Error('Biaya mutasi keluar hasil rata-rata bergerak tidak valid.');
+          lines=movementType==='sale_out'?[{account_code:'5101',debit:total_cost,credit:0,memo:'HPP penjualan '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}]:[{account_code:'6198',debit:total_cost,credit:0,memo:'Selisih persediaan keluar '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}];
         }
         const now=new Date().toISOString(),id=accountingId('INV-MOV'),movement={id,item_id:item.id,tanggal,movement_type:movementType,qty_in,qty_out,unit_cost,total_cost,
-          qty_before:position.quantity,value_before:position.value,qty_after:position.quantity+qty_in-qty_out,value_after:position.value+(movementType==='purchase_in'?total_cost:-total_cost),
+          qty_before:position.quantity,value_before:position.value,qty_after:position.quantity+qty_in-qty_out,value_after:position.value+(qty_in>0?total_cost:-total_cost),
           status:'draft',evidence_reference:evidence,external_reference:evidence,source_type:'inventory',source_id:id,source_key:'INV-MOVE:'+id,created_at:now,created_by:actor.id};
         if(movement.qty_after<0||movement.value_after<0)throw new Error('Mutasi menghasilkan saldo persediaan negatif.');
-        const draft=await createJournalDraft({tanggal,description:(movementType==='purchase_in'?'Pembelian persediaan ':'HPP penjualan ')+item.name,source_type:'inventory',source_id:id,source_key:movement.source_key,notes:'Mutasi '+movementType+' · '+evidence,lines,inventory_movement_record:movement});
+        const draft=await createJournalDraft({tanggal,description:({purchase_in:'Pembelian persediaan ',sale_out:'HPP penjualan ',adjustment_in:'Penyesuaian persediaan masuk ',adjustment_out:'Penyesuaian persediaan keluar '})[movementType]+item.name,source_type:'inventory',source_id:id,source_key:movement.source_key,notes:'Mutasi '+movementType+' · '+evidence,lines,inventory_movement_record:movement});
         if(draft.duplicate)throw new Error('Draft jurnal untuk mutasi ini sudah ada.');
         const qtyEl=document.getElementById('inventoryMovementQty');if(qtyEl)qtyEl.value='';
         const evidenceEl=document.getElementById('inventoryMovementEvidence');if(evidenceEl)evidenceEl.value='';
         await loadInventoryLedger();await loadAccountingWorkbench();
         toast('Draft mutasi dan jurnal '+draft.id+' dibuat. Belum memengaruhi stok/HPP sampai jurnal diposting.','success');
       }catch(error){toast('Mutasi inventory ditolak: '+error.message,'error');}
+    }
+
+
+    // ===================== PHYSICAL INVENTORY COUNTS =====================
+    let selectedInventoryCountId=null;
+    async function startInventoryCount(event) {
+      event.preventDefault();
+      try{
+        const actor=requireAppRole(['admin','accountant']);
+        const asOfDate=(document.getElementById('inventoryCountDate')||{}).value||'';
+        const evidence=((document.getElementById('inventoryCountEvidence')||{}).value||'').trim();
+        if(!accountingIsValidDate(asOfDate)||!evidence)throw new Error('Tanggal cut-off dan referensi lembar opname wajib diisi.');
+        const items=(await getAll('inventory_items')).filter(item=>item.active!==false);
+        if(!items.length)throw new Error('Master barang belum tersedia. Buat SKU terlebih dahulu.');
+        const movements=await getAll('inventory_movements');
+        if(movements.some(row=>row.status==='draft'))throw new Error('Selesaikan atau batalkan seluruh draft mutasi inventory sebelum memulai opname.');
+        const id=accountingId('INV-COUNT'),now=new Date().toISOString(),lines=[];
+        for(const item of items){
+          const position=calculateInventoryPositionFromRows(movements,item.id,asOfDate);
+          lines.push({id:id+'::'+item.id,count_id:id,item_id:item.id,sku:item.sku,name:item.name,unit:item.unit,
+            system_quantity:position.quantity,system_value:position.value,average_cost:position.average_cost,movement_count:position.movement_count,
+            physical_quantity:null,variance_qty:null,variance_value:null,status:'pending'});
+        }
+        const snapshot=lines.map(line=>({item_id:line.item_id,quantity:line.system_quantity,value:line.system_value,movement_count:line.movement_count}));
+        const count={id,as_of_date:asOfDate,status:'draft',evidence_reference:evidence,created_at:now,created_by:actor.id,
+          line_count:lines.length,ledger_total_quantity:lines.reduce((n,line)=>n+line.system_quantity,0),
+          ledger_total_value:lines.reduce((n,line)=>n+line.system_value,0),ledger_snapshot:snapshot};
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['inventory_counts','inventory_count_lines','audit_log'],'readwrite');
+          tx.objectStore('inventory_counts').add(count);lines.forEach(line=>tx.objectStore('inventory_count_lines').add(line));
+          tx.objectStore('audit_log').add({waktu:now,aksi:'INVENTORY_COUNT_STARTED',target_id:id,keterangan:asOfDate+' · '+evidence+' · '+lines.length+' SKU'});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Pembuatan sesi opname gagal'));tx.onabort=()=>reject(tx.error||new Error('Sesi opname dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        selectedInventoryCountId=id;const countSelect=document.getElementById('inventoryCountSelect');if(countSelect)countSelect.value=id;await loadInventoryCountReview();toast('Sesi opname dibuat. Masukkan kuantitas fisik setiap SKU.','success');
+      }catch(error){toast('Sesi opname ditolak: '+error.message,'error');}
+    }
+    async function loadInventoryCountReview() {
+      const select=document.getElementById('inventoryCountSelect'),status=document.getElementById('inventoryCountStatus'),panel=document.getElementById('inventoryCountReviewPanel'),body=document.getElementById('inventoryCountLinesBody');
+      if(!select||!db||!db.objectStoreNames.contains('inventory_counts'))return;
+      const counts=await getAll('inventory_counts');counts.sort((a,b)=>String(b.as_of_date).localeCompare(String(a.as_of_date))||String(b.created_at).localeCompare(String(a.created_at)));
+      const selected=select.value||selectedInventoryCountId;
+      select.innerHTML='<option value="">Pilih sesi opname</option>'+counts.map(count=>'<option value="'+accountingEscapeHtml(count.id)+'">'+accountingEscapeHtml(count.as_of_date+' · '+count.status+' · '+count.id)+'</option>').join('');
+      selectedInventoryCountId=counts.some(count=>String(count.id)===String(selected))?String(selected):(counts[0]?String(counts[0].id):null);
+      select.value=selectedInventoryCountId||'';
+      const count=counts.find(row=>String(row.id)===String(selectedInventoryCountId));
+      if(!count){if(status)status.textContent='Belum ada sesi opname.';if(panel)panel.style.display='none';return;}
+      const lines=(await getAll('inventory_count_lines')).filter(line=>String(line.count_id)===String(count.id)).sort((a,b)=>String(a.sku).localeCompare(String(b.sku)));
+      const editable=['draft','counted'].includes(count.status);
+      if(status)status.textContent='Tanggal '+count.as_of_date+' · Status '+count.status+' · SKU '+lines.length+' · Ledger '+formatRp(count.ledger_total_value)+' · Reviewer '+(count.reviewer||'belum ada')+(count.variance_count?' · Selisih '+count.variance_count+' SKU':'');
+      if(panel)panel.style.display='block';
+      if(body)body.innerHTML=lines.map(line=>'<tr><td>'+accountingEscapeHtml(line.sku+' — '+line.name)+'<br><small>'+accountingEscapeHtml(line.unit)+'</small></td><td class="text-right">'+line.system_quantity+'</td><td class="text-right"><input type="number" min="0" step="1" data-count-line="'+accountingEscapeHtml(line.id)+'" class="form-control" style="min-width:85px;text-align:right;" value="'+(line.physical_quantity==null?'':line.physical_quantity)+'" '+(editable?'':'disabled')+' /></td><td class="text-right">'+formatRp(Math.round(line.average_cost||0))+'</td><td class="text-right">'+(line.variance_qty==null?'—':line.variance_qty)+'</td></tr>').join('')||'<tr><td colspan="5" class="empty">Tidak ada baris SKU.</td></tr>';
+      ['inventoryCountReviewerPassword','inventoryCountVerificationEvidence'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=!editable;});
+      const verifyButton=document.querySelector('#inventoryCountReviewPanel button[onclick="verifyInventoryCount()"]');
+      const saveButton=document.querySelector('#inventoryCountReviewPanel button[onclick="saveInventoryCountLines()"]');
+      if(verifyButton)verifyButton.disabled=!editable||count.status!=='counted';
+      if(saveButton)saveButton.disabled=!editable;
+    }
+    async function saveInventoryCountLines() {
+      try{
+        const actor=requireAppRole(['admin','accountant']),countId=selectedInventoryCountId;
+        const count=(await getAll('inventory_counts')).find(row=>String(row.id)===String(countId));
+        if(!count||!['draft','counted'].includes(count.status))throw new Error('Sesi opname tidak dapat diedit.');
+        const lines=(await getAll('inventory_count_lines')).filter(line=>String(line.count_id)===String(countId));
+        const inputs=Array.from(document.querySelectorAll('#inventoryCountLinesBody input[data-count-line]'));
+        if(inputs.length!==lines.length)throw new Error('Baris hitung tidak lengkap. Muat ulang sesi opname.');
+        const byId=new Map(inputs.map(input=>[String(input.getAttribute('data-count-line')),input.value]));
+        const now=new Date().toISOString(),updated=[];
+        for(const line of lines){
+          const raw=byId.get(String(line.id));if(raw==null||raw==='')throw new Error('Isi kuantitas fisik untuk seluruh SKU.');
+          const physical=Number(raw);if(!Number.isSafeInteger(physical)||physical<0)throw new Error('Kuantitas fisik harus bilangan bulat nol atau lebih.');
+          const variance=physical-line.system_quantity;
+          updated.push({...line,physical_quantity:physical,variance_qty:variance,variance_value:Math.round(variance*(line.average_cost||0)),status:'counted',counted_at:now,counted_by:actor.id});
+        }
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['inventory_counts','inventory_count_lines','audit_log'],'readwrite');
+          const store=tx.objectStore('inventory_count_lines');updated.forEach(line=>store.put(line));
+          tx.objectStore('inventory_counts').put({...count,status:'counted',updated_at:now,updated_by:actor.id});
+          tx.objectStore('audit_log').add({waktu:now,aksi:'INVENTORY_COUNT_LINES_SAVED',target_id:countId,keterangan:'Kuantitas fisik disimpan untuk '+updated.length+' SKU.'});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Simpan hasil opname gagal'));tx.onabort=()=>reject(tx.error||new Error('Simpan hasil opname dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        await loadInventoryCountReview();toast('Hasil hitung fisik disimpan. Reviewer dapat melakukan verifikasi.','success');
+      }catch(error){toast('Simpan hasil opname ditolak: '+error.message,'error');}
+    }
+    async function verifyInventoryCount() {
+      try{
+        const countId=selectedInventoryCountId,counts=await getAll('inventory_counts'),count=counts.find(row=>String(row.id)===String(countId));
+        if(!count||count.status!=='counted')throw new Error('Simpan kuantitas fisik sebelum verifikasi.');
+        const password=(document.getElementById('inventoryCountReviewerPassword')||{}).value||'';
+        const evidence=((document.getElementById('inventoryCountVerificationEvidence')||{}).value||'').trim();
+        if(!evidence)throw new Error('Referensi bukti final wajib diisi.');
+        const reviewer=await verifyCurrentAppUserPassword(password,['admin','reviewer']);
+        const [lines,items,movements]=await Promise.all([
+          getAll('inventory_count_lines').then(rows=>rows.filter(line=>String(line.count_id)===String(countId))),
+          getAll('inventory_items'),getAll('inventory_movements')
+        ]);
+        if(!lines.length||lines.some(line=>line.physical_quantity==null))throw new Error('Kuantitas fisik belum lengkap.');
+        const activeItems=items.filter(item=>item.active!==false);
+        const activeIds=new Set(activeItems.map(item=>String(item.id)));
+        if(lines.length!==activeItems.length||new Set(lines.map(line=>String(line.item_id))).size!==activeItems.length||lines.some(line=>!activeIds.has(String(line.item_id))))throw new Error('Master SKU berubah sejak sesi dibuat. Buat sesi opname baru.');
+        for(const line of lines){
+          const current=calculateInventoryPositionFromRows(movements,line.item_id,count.as_of_date);
+          if(current.quantity!==line.system_quantity||current.value!==line.system_value||current.movement_count!==line.movement_count)throw new Error('Ledger berubah sejak sesi dibuat pada SKU '+line.sku+'. Buat sesi opname baru.');
+        }
+        const now=new Date().toISOString(),differences=lines.filter(line=>Number(line.physical_quantity)!==Number(line.system_quantity));
+        const verifiedLines=lines.map(line=>({...line,variance_qty:Number(line.physical_quantity)-line.system_quantity,
+          variance_value:Math.round((Number(line.physical_quantity)-line.system_quantity)*(line.average_cost||0)),
+          status:differences.length?'variance':'verified',reviewed_at:now,reviewed_by:reviewer.id}));
+        const status=differences.length?'variance':'verified';
+        const updatedCount={...count,status,reviewed_at:now,reviewed_by:reviewer.id,reviewer:reviewer.username,reviewer_role:reviewer.role,
+          verification_evidence:evidence,evidence_reference:evidence,variance_count:differences.length,
+          verified_total_quantity:verifiedLines.reduce((n,line)=>n+Number(line.physical_quantity||0),0),
+          verified_total_value:verifiedLines.reduce((n,line)=>n+Math.round(Number(line.physical_quantity||0)*(line.average_cost||0)),0)};
+        const history={target_type:'inventory_count',target_id:countId,changed_at:now,
+          action:status==='verified'?'LEDGER_INVENTORY_RECONCILED':'INVENTORY_COUNT_VARIANCE_REVIEWED',
+          as_of_date:count.as_of_date,evidence_reference:evidence,reviewer_user_id:reviewer.id,reviewer:reviewer.username,reviewer_role:reviewer.role,
+          variance_count:differences.length};
+        settings.ledgerInventoryReconciled=status==='verified';settings.id='app';
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['inventory_counts','inventory_count_lines','change_history','settings','audit_log'],'readwrite');
+          tx.objectStore('inventory_counts').put(updatedCount);verifiedLines.forEach(line=>tx.objectStore('inventory_count_lines').put(line));
+          tx.objectStore('change_history').add(history);tx.objectStore('settings').put(settings);
+          tx.objectStore('audit_log').add({waktu:now,aksi:history.action,target_id:countId,keterangan:evidence+' · Selisih '+differences.length+' SKU · reviewer '+reviewer.username});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Verifikasi opname gagal'));tx.onabort=()=>reject(tx.error||new Error('Verifikasi opname dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        const passEl=document.getElementById('inventoryCountReviewerPassword');if(passEl)passEl.value='';
+        await loadInventoryCountReview();await renderLedgerReportReadiness((document.getElementById('lapFrom')||{}).value,(document.getElementById('lapTo')||{}).value);
+        toast(status==='verified'?'Opname cocok. Rekonsiliasi persediaan tercatat dengan identitas reviewer.':'Ditemukan '+differences.length+' SKU berselisih. Buat mutasi penyesuaian dengan bukti, lalu lakukan opname ulang.',status==='verified'?'success':'error');
+      }catch(error){toast('Verifikasi opname ditolak: '+error.message,'error');}
     }
 
     function accountingId(prefix) { const token=(window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2,12)); return prefix+'-'+token; }
@@ -2967,8 +3120,8 @@
         if(later)throw new Error('Posting mutasi backdate ditolak; koreksi harus mengikuti urutan tanggal inventory.');
         const position=await getInventoryPosition(movement.item_id,movement.tanggal);
         if(position.quantity!==movement.qty_before||position.value!==movement.value_before)throw new Error('Posisi stok berubah sejak draft dibuat. Batalkan dan buat ulang draft mutasi.');
-        if(movement.movement_type==='sale_out'&&(position.quantity<movement.qty_out||Math.abs(Math.round(position.average_cost*movement.qty_out)-movement.total_cost)>1))throw new Error('HPP mutasi tidak lagi sesuai dengan rata-rata bergerak.');
-        if(movement.movement_type==='purchase_in'&&(movement.qty_in<=0||movement.total_cost!==movement.qty_in*movement.unit_cost))throw new Error('Nilai mutasi pembelian tidak konsisten.');
+        if(['sale_out','adjustment_out'].includes(movement.movement_type)&&(position.quantity<movement.qty_out||Math.abs(Math.round(position.average_cost*movement.qty_out)-movement.total_cost)>1))throw new Error('Biaya mutasi keluar tidak lagi sesuai dengan rata-rata bergerak.');
+        if(['purchase_in','adjustment_in'].includes(movement.movement_type)&&(movement.qty_in<=0||movement.total_cost!==movement.qty_in*movement.unit_cost))throw new Error('Nilai mutasi masuk tidak konsisten.');
       }
       const now=new Date().toISOString();
       await new Promise((resolve,reject)=>{
@@ -4275,8 +4428,8 @@
     async function calcLedgerFinancials(from,to) {
       const start=from||'0001-01-01',end=to||'9999-12-31';
       if(!accountingIsValidDate(start)||!accountingIsValidDate(end)||start>end)throw new Error('Rentang tanggal ledger tidak valid.');
-      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory,appUsers,inventoryMovements]=await Promise.all([
-        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements')
+      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory,appUsers,inventoryMovements,inventoryItems,inventoryCounts,inventoryCountLines]=await Promise.all([
+        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements'),getAll('inventory_items'),getAll('inventory_counts'),getAll('inventory_count_lines')
       ]);
       const postedLines=allLines.filter(line=>line.status==='posted'&&line.tanggal&&line.tanggal<=end);
       const periodLines=postedLines.filter(line=>line.tanggal>=start);
@@ -4342,19 +4495,34 @@
       };
       const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
       const userById=new Map(appUsers.map(user=>[String(user.id),user]));
-      const hasSignoffEvidence=(action,scope)=>changeHistory.some(record=>{
+      const hasSignoffEvidence=(action,scope,targetId,reviewerId)=>changeHistory.some(record=>{
         const evidence=String(record.evidence_reference||record.evidence||'').trim();
         const reviewerUser=userById.get(String(record.reviewer_user_id||''));
         const reviewer=String(record.reviewer||'').trim();
         const timestamp=String(record.changed_at||'').trim();
         const authorized=!!reviewerUser&&reviewerUser.active!==false&&['admin','reviewer'].includes(reviewerUser.role)&&reviewer===reviewerUser.username&&record.reviewer_role===reviewerUser.role;
         const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
-        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches;
+        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches&&(!targetId||String(record.target_id)===String(targetId))&&(!reviewerId||String(record.reviewer_user_id)===String(reviewerId));
       });
-      const inventorySignoffEvidence=hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of');
+      const reviewedInventoryCounts=inventoryCounts.filter(count=>['verified','variance'].includes(count.status)&&count.as_of_date===end).sort((a,b)=>String(b.reviewed_at||'').localeCompare(String(a.reviewed_at||'')));
+      const latestInventoryCount=reviewedInventoryCounts[0]||null;
+      const inventoryCount=latestInventoryCount&&latestInventoryCount.status==='verified'?latestInventoryCount:null;
+      const countLines=inventoryCount?inventoryCountLines.filter(line=>String(line.count_id)===String(inventoryCount.id)):[];
+      const activeInventoryItems=inventoryItems.filter(item=>item.active!==false);
+      const countReviewer=inventoryCount?userById.get(String(inventoryCount.reviewed_by||'')):null;
+      let inventoryCountMatchesLedger=!!inventoryCount&&!!inventoryCount.reviewed_at&&!!String(inventoryCount.evidence_reference||'').trim()&&!!countReviewer&&countReviewer.active!==false&&['admin','reviewer'].includes(countReviewer.role)&&inventoryCount.reviewer===countReviewer.username&&inventoryCount.reviewer_role===countReviewer.role&&activeInventoryItems.length>0&&countLines.length===activeInventoryItems.length;
+      if(inventoryCountMatchesLedger){
+        const countLineByItem=new Map(countLines.map(line=>[String(line.item_id),line]));
+        inventoryCountMatchesLedger=activeInventoryItems.every(item=>{
+          const line=countLineByItem.get(String(item.id));if(!line||line.status!=='verified'||Number(line.physical_quantity)!==Number(line.system_quantity)||Number(line.variance_qty)!==0)return false;
+          const current=calculateInventoryPositionFromRows(inventoryMovements,item.id,end);
+          return current.quantity===line.system_quantity&&current.value===line.system_value&&current.movement_count===line.movement_count;
+        })&&Number(inventoryCount.ledger_total_value)===countLines.reduce((n,line)=>n+Number(line.system_value||0),0)&&Number(inventoryCount.ledger_total_quantity)===countLines.reduce((n,line)=>n+Number(line.system_quantity||0),0);
+      }
+      const inventorySignoffEvidence=inventoryCountMatchesLedger&&hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of',inventoryCount.id,inventoryCount.reviewed_by);
       const subledgerSignoffEvidence=hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of');
       const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period');
-      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventorySignoffEvidence;
+      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryCountMatchesLedger&&inventorySignoffEvidence;
       const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerSignoffEvidence;
       const reportSignoff=settings.ledgerReportsApproved===true&&reportSignoffEvidence;
       const reasons=[];
@@ -4363,8 +4531,10 @@
       if(!trialBalanced)reasons.push('Neraca saldo ledger belum seimbang.');
       if(!balanceBalanced)reasons.push('Persamaan neraca ledger belum seimbang.');
       if(!inventoryHppBacked)reasons.push('HPP belum seluruhnya berasal dari jurnal inventory posted yang terlacak.'); 
-      if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
-      else if(!inventorySignoffEvidence)reasons.push('Bukti audit rekonsiliasi persediaan/HPP untuk tanggal laporan tidak ditemukan.');
+      if(!inventoryCount)reasons.push(latestInventoryCount&&latestInventoryCount.status==='variance'?'Sesi opname terbaru pada tanggal laporan menemukan selisih yang belum diselesaikan.':'Belum ada opname fisik per barang yang diverifikasi pada tanggal laporan.');
+      else if(!inventoryCountMatchesLedger)reasons.push('Hasil opname fisik tidak lagi cocok dengan snapshot inventory ledger pada tanggal laporan.');
+      else if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
+      else if(!inventorySignoffEvidence)reasons.push('Bukti audit rekonsiliasi persediaan/HPP untuk sesi opname ini tidak ditemukan.');
       if(settings.ledgerSubledgerReconciled!==true)reasons.push('Rekonsiliasi subledger anggota/pemasok/BK belum disahkan.');
       else if(!subledgerSignoffEvidence)reasons.push('Bukti audit rekonsiliasi subledger untuk tanggal laporan tidak ditemukan.');
       if(settings.ledgerReportsApproved!==true)reasons.push('Belum ada persetujuan sign-off laporan ledger.');
@@ -4377,7 +4547,7 @@
         income_statement:periodPnl,balance_sheet:{assets,liabilities,equity,current_result:ytdPnl.net_profit,total_liabilities_equity:liabilities+equity+ytdPnl.net_profit,difference:balanceDifference,balanced:balanceBalanced},
         cash_flow:{inflow:cashInflow,outflow:cashOutflow,net:cashInflow-cashOutflow},
         readiness:{ready,opening_balance_posted:openingBalancePosted,legacy_source_count:legacy.length,legacy_posted_count:legacyPostedCount,
-          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,subledger_reconciled:subledgerReconciled,report_signoff:reportSignoff,reasons}
+          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,report_signoff:reportSignoff,reasons}
       };
     }
 
@@ -8329,6 +8499,8 @@ async function loadLegacySourceIntoManualJournal(){
       await loadAppUsersUI();
       await loadInventoryLedger();
       const inventoryDate=document.getElementById('inventoryMovementDate');if(inventoryDate&&!inventoryDate.value)inventoryDate.value=todayStr();
+      const countDate=document.getElementById('inventoryCountDate');if(countDate&&!countDate.value)countDate.value=todayStr();
+      await loadInventoryCountReview();
       updateRemindBanner();
       updateArchiveInfo();
       renderLudjuModuleTable();

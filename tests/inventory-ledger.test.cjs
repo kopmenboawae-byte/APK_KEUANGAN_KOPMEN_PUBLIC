@@ -22,6 +22,18 @@ assert.equal(position.quantity,15,'draft movements must not affect stock');
 assert.equal(position.value,3000,'weighted-average inventory value must reconcile');
 assert.equal(position.average_cost,200);
 assert.equal(position.last_date,'2026-01-03');
+const adjustmentRows=[
+ {id:'AI',item_id:'I2',tanggal:'2026-02-01',movement_type:'adjustment_in',qty_in:1,qty_out:0,unit_cost:200,total_cost:200,status:'posted',posted_at:'2026-02-01T01:00:00Z'},
+ {id:'AO',item_id:'I2',tanggal:'2026-02-02',movement_type:'adjustment_out',qty_in:0,qty_out:1,unit_cost:200,total_cost:200,status:'posted',posted_at:'2026-02-02T01:00:00Z'}
+];
+const adjusted=calculate(adjustmentRows,'I2','2026-02-28');
+assert.equal(adjusted.quantity,0,'adjustment in/out must update quantity');
+assert.equal(adjusted.value,0,'adjustment in/out must update inventory value');
+assert.ok(html.includes("account_code:'6198'"),'inventory loss must use a dedicated variance expense account');
+assert.ok(html.includes("account_code:'4192'"),'inventory surplus must use a separate variance income account');
+assert.ok(html.includes("LEDGER_INVENTORY_RECONCILED"),'physical count verification must create dated signoff evidence');
+assert.ok(html.includes("status==='variance'"),'count variance must not be signed off as reconciled');
+
 assert.equal(calculate(rows,'I1','2026-01-02').quantity,20,'as-of date must exclude later movements');
 assert.equal(calculate(rows,'UNKNOWN','2026-01-31').quantity,0);
 assert.throws(()=>calculate([...rows,{id:'BAD',item_id:'I1',tanggal:'2026-01-05',movement_type:'sale_out',qty_in:0,qty_out:16,total_cost:3200,status:'posted'}],'I1','2026-01-31'),/melebihi stok/);
