@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p vendor /tmp/html2pdf /tmp/chart
+          mkdir -p vendor/licenses /tmp/html2pdf /tmp/chart
 
           # SheetJS official distribution (pinned version, not a CDN runtime dependency).
           curl --fail --location --silent --show-error \
@@ -46,6 +46,19 @@ jobs:
           npm pack chart.js@4.5.1 --pack-destination /tmp
           tar -xzf /tmp/chart.js-4.5.1.tgz -C /tmp/chart
           cp /tmp/chart/package/dist/chart.umd.min.js vendor/chart.min.js
+
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/SheetJS/sheetjs/master/LICENSE \
+            --output vendor/licenses/SheetJS-LICENSE
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/eKoopmans/html2pdf.js/v0.10.3/LICENSE \
+            --output vendor/licenses/html2pdf.js-LICENSE
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/eKoopmans/html2pdf.js/v0.10.3/dist/html2pdf.bundle.min.js.LICENSE.txt \
+            --output vendor/licenses/html2pdf.bundle.min.js.LICENSE.txt
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/chartjs/Chart.js/v4.5.1/LICENSE.md \
+            --output vendor/licenses/Chart.js-LICENSE.md
 
           for file in vendor/xlsx.full.min.js vendor/html2pdf.bundle.min.js vendor/chart.min.js; do
             test -s "$file"
