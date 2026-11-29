@@ -1,6 +1,13 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('index.html','utf8');
+function extractFunction(name){
+ const start=html.indexOf('function '+name+'(');assert.ok(start>=0,'missing '+name);
+ const brace=html.indexOf('{',start);let depth=0,q=null,esc=false,line=false,block=false;
+ for(let i=brace;i<html.length;i++){const c=html[i],n=html[i+1];if(line){if(c==='\n')line=false;continue;}if(block){if(c==='*'&&n==='/'){block=false;i++;}continue;}if(q){if(esc){esc=false;continue;}if(c==='\\'){esc=true;continue;}if(c===q)q=null;continue;}if(c==='/'&&n==='/'){line=true;i++;continue;}if(c==='/'&&n==='*'){block=true;i++;continue;}if(c==="'"||c==='"'||c==='\x60'){q=c;continue;}if(c==='{')depth++;else if(c==='}'&&--depth===0)return html.slice(start,i+1);}
+ throw new Error('unclosed '+name);
+}
+
 const start=html.indexOf('async function calcLedgerFinancials('),end=html.indexOf('async function renderLedgerReportReadiness(',start);
 assert.ok(start>=0&&end>start,'ledger report engine missing');
 const source=html.slice(start,end).trim().replace(/^async function calcLedgerFinancials\(/,'async function(');
@@ -46,9 +53,7 @@ const inventoryCounts=[{id:'COUNT-1',as_of_date:'2026-01-31',status:'verified',r
 const inventoryCountLines=[{id:'COUNT-1::ITEM-1',count_id:'COUNT-1',item_id:'ITEM-1',system_quantity:3,system_value:600,movement_count:2,physical_quantity:3,variance_qty:0,status:'verified'}];
 const subledgerParties=[];
 const bkMasters=[];
-const subledgerSnapshotHelperStart=html.indexOf('function buildSubledgerReconciliationSnapshot('),subledgerSnapshotHelperEnd=html.indexOf('function accountingId(',subledgerSnapshotHelperStart);
-assert.ok(subledgerSnapshotHelperStart>=0&&subledgerSnapshotHelperEnd>subledgerSnapshotHelperStart,'subledger snapshot helper missing');
-const subledgerSnapshotHelper=vm.runInNewContext('('+html.slice(subledgerSnapshotHelperStart,subledgerSnapshotHelperEnd).trim()+')');
+const subledgerSnapshotHelper=vm.runInNewContext('('+extractFunction('buildSubledgerReconciliationSnapshot')+')');
 const emptySubledgerSnapshot=subledgerSnapshotHelper([],subledgerParties,bkMasters,'2026-01-31');
 const subledgerReconciliations=[{id:'SUBREC-1',as_of_date:'2026-01-31',status:'verified',snapshot_json:JSON.stringify(emptySubledgerSnapshot),snapshot_ready:true,reviewed_by:'USER-REVIEWER',reviewer:'accounting-reviewer',reviewer_role:'reviewer',reviewed_at:'2026-02-01T08:15:00Z',evidence_reference:'SUBLEDGER-FINAL'}];
 const subledgerReconciliationLines=[];
