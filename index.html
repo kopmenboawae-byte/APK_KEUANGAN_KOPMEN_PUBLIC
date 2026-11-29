@@ -3070,6 +3070,89 @@
       return{as_of_date:asOfDate,accounts:Object.values(summaries),lines,unassigned_line_count:unassigned,invalid_line_count:invalid,posted_line_count:relevant.length,ready:Object.values(summaries).every(row=>row.balanced)};
     }
 
+
+    // ===================== SUBLEDGER RECONCILIATION WORKFLOW =====================
+    let selectedSubledgerReconciliationId=null;
+    async function startSubledgerReconciliation(event) {
+      event.preventDefault();
+      try{
+        const actor=requireAppRole(['admin','accountant']),asOfDate=(document.getElementById('subledgerReconciliationDate')||{}).value||'';
+        const evidence=((document.getElementById('subledgerReconciliationEvidence')||{}).value||'').trim();
+        if(!accountingIsValidDate(asOfDate)||!evidence)throw new Error('Tanggal cut-off dan referensi dokumen wajib diisi.');
+        const [allLines,parties,bkMasters]=await Promise.all([getAll('journal_lines'),getAll('subledger_parties'),getAll('bk_rekening')]);
+        const posted=allLines.filter(line=>line.status==='posted'&&line.tanggal<=asOfDate);
+        const snapshot=buildSubledgerReconciliationSnapshot(posted,parties,bkMasters,asOfDate);
+        const id=accountingId('SUBREC'),now=new Date().toISOString();
+        const lines=snapshot.lines.map(line=>({...line,id:id+'::'+line.id,reconciliation_id:id}));
+        const record={id,as_of_date:asOfDate,status:'draft',evidence_reference:evidence,created_at:now,created_by:actor.id,
+          snapshot_json:JSON.stringify(snapshot),snapshot_ready:snapshot.ready,account_summaries:snapshot.accounts,
+          unassigned_line_count:snapshot.unassigned_line_count,invalid_line_count:snapshot.invalid_line_count,posted_line_count:snapshot.posted_line_count};
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['subledger_reconciliations','subledger_reconciliation_lines','audit_log'],'readwrite');
+          tx.objectStore('subledger_reconciliations').add(record);lines.forEach(line=>tx.objectStore('subledger_reconciliation_lines').add(line));
+          tx.objectStore('audit_log').add({waktu:now,aksi:'SUBLEDGER_RECONCILIATION_STARTED',target_id:id,keterangan:asOfDate+' · '+evidence+' · '+snapshot.ready});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Snapshot subledger gagal disimpan'));tx.onabort=()=>reject(tx.error||new Error('Snapshot subledger dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        selectedSubledgerReconciliationId=id;
+        const select=document.getElementById('subledgerReconciliationSelect');if(select)select.value=id;
+        await loadSubledgerReconciliationReview();
+        toast(snapshot.ready?'Snapshot subledger seimbang. Minta reviewer memverifikasi bukti.':'Snapshot menemukan pihak yang belum terverifikasi atau baris tanpa pemegang. Perbaiki sumber sebelum sign-off.','success');
+      }catch(error){toast('Snapshot subledger ditolak: '+error.message,'error');}
+    }
+    async function loadSubledgerReconciliationReview() {
+      const select=document.getElementById('subledgerReconciliationSelect'),status=document.getElementById('subledgerReconciliationStatus');
+      const panel=document.getElementById('subledgerReconciliationReviewPanel');
+      if(!select||!db||!db.objectStoreNames.contains('subledger_reconciliations'))return;
+      const records=await getAll('subledger_reconciliations');records.sort((a,b)=>String(b.as_of_date).localeCompare(String(a.as_of_date))||String(b.created_at).localeCompare(String(a.created_at)));
+      const selected=select.value||selectedSubledgerReconciliationId;
+      select.innerHTML='<option value="">Pilih snapshot</option>'+records.map(row=>'<option value="'+accountingEscapeHtml(row.id)+'">'+accountingEscapeHtml(row.as_of_date+' · '+row.status+' · '+row.id)+'</option>').join('');
+      selectedSubledgerReconciliationId=records.some(row=>String(row.id)===String(selected))?String(selected):(records[0]?String(records[0].id):null);
+      select.value=selectedSubledgerReconciliationId||'';
+      const record=records.find(row=>String(row.id)===String(selectedSubledgerReconciliationId));
+      if(!record){if(status)status.textContent='Belum ada snapshot rekonsiliasi.';if(panel)panel.style.display='none';return;}
+      const lines=(await getAll('subledger_reconciliation_lines')).filter(line=>String(line.reconciliation_id)===String(record.id));
+      const summaries=record.account_summaries||[];
+      if(status)status.textContent='Tanggal '+record.as_of_date+' · Status '+record.status+' · '+(record.snapshot_ready?'Tidak ada selisih/unassigned':'Ada pengecualian')+' · Baris ledger '+record.posted_line_count+' · Reviewer '+(record.reviewer||'belum ada');
+      if(panel)panel.style.display='block';
+      const summaryBody=document.getElementById('subledgerReconciliationSummaryBody');
+      if(summaryBody)summaryBody.innerHTML=summaries.map(row=>'<tr><td>'+accountingEscapeHtml(row.account_code)+'</td><td class="text-right">'+formatRp(row.ledger_balance)+'</td><td class="text-right">'+formatRp(row.subledger_balance)+'</td><td class="text-right">'+formatRp(row.difference)+'</td><td class="text-right">'+row.unassigned_line_count+'</td><td class="text-right">'+row.invalid_line_count+'</td></tr>').join('')||'<tr><td colspan="6" class="empty">Tidak ada akun kontrol.</td></tr>';
+      const linesBody=document.getElementById('subledgerReconciliationLinesBody');
+      if(linesBody)linesBody.innerHTML=lines.map(line=>'<tr><td>'+accountingEscapeHtml(line.account_code)+'</td><td>'+accountingEscapeHtml(line.reference_type)+'</td><td>'+accountingEscapeHtml(line.code)+'</td><td>'+accountingEscapeHtml(line.name)+'</td><td class="text-right">'+formatRp(line.balance)+'</td><td class="text-right">'+line.line_count+'</td><td>'+(line.valid?'Valid':'Tidak valid')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">Tidak ada saldo pihak pada tanggal ini.</td></tr>';
+      const editable=record.status==='draft';
+      ['subledgerReconciliationReviewerPassword','subledgerReconciliationVerificationEvidence'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=!editable;});
+      const button=document.querySelector('#subledgerReconciliationReviewPanel button[onclick="verifySubledgerReconciliation()"]');if(button)button.disabled=!editable;
+    }
+    async function verifySubledgerReconciliation() {
+      try{
+        const record=(await getAll('subledger_reconciliations')).find(row=>String(row.id)===String(selectedSubledgerReconciliationId));
+        if(!record||record.status!=='draft')throw new Error('Snapshot tidak tersedia atau sudah ditinjau.');
+        const password=(document.getElementById('subledgerReconciliationReviewerPassword')||{}).value||'';
+        const evidence=((document.getElementById('subledgerReconciliationVerificationEvidence')||{}).value||'').trim();
+        if(!evidence)throw new Error('Referensi bukti final wajib diisi.');
+        const reviewer=await verifyCurrentAppUserPassword(password,['admin','reviewer']);
+        const [allLines,parties,bkMasters]=await Promise.all([getAll('journal_lines'),getAll('subledger_parties'),getAll('bk_rekening')]);
+        const posted=allLines.filter(line=>line.status==='posted'&&line.tanggal<=record.as_of_date);
+        const snapshot=buildSubledgerReconciliationSnapshot(posted,parties,bkMasters,record.as_of_date);
+        if(JSON.stringify(snapshot)!==record.snapshot_json)throw new Error('Ledger atau master pihak berubah sejak snapshot dibuat. Buat snapshot baru.');
+        const status=snapshot.ready?'verified':'variance',now=new Date().toISOString();
+        const updated={...record,status,reviewed_at:now,reviewed_by:reviewer.id,reviewer:reviewer.username,reviewer_role:reviewer.role,
+          verification_evidence:evidence,evidence_reference:evidence};
+        const history={target_type:'subledger_reconciliation',target_id:record.id,changed_at:now,
+          action:snapshot.ready?'LEDGER_SUBLEDGER_RECONCILED':'SUBLEDGER_RECONCILIATION_VARIANCE',
+          as_of_date:record.as_of_date,evidence_reference:evidence,reviewer_user_id:reviewer.id,reviewer:reviewer.username,
+          reviewer_role:reviewer.role,unassigned_line_count:snapshot.unassigned_line_count,invalid_line_count:snapshot.invalid_line_count};
+        settings.ledgerSubledgerReconciled=snapshot.ready;settings.id='app';
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['subledger_reconciliations','change_history','settings','audit_log'],'readwrite');
+          tx.objectStore('subledger_reconciliations').put(updated);tx.objectStore('change_history').add(history);tx.objectStore('settings').put(settings);
+          tx.objectStore('audit_log').add({waktu:now,aksi:history.action,target_id:record.id,keterangan:evidence+' · reviewer '+reviewer.username+' · siap '+snapshot.ready});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Verifikasi subledger gagal'));tx.onabort=()=>reject(tx.error||new Error('Verifikasi subledger dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        const passEl=document.getElementById('subledgerReconciliationReviewerPassword');if(passEl)passEl.value='';
+        await loadSubledgerReconciliationReview();
+        await renderLedgerReportReadiness((document.getElementById('lapFrom')||{}).value,(document.getElementById('lapTo')||{}).value);
+        toast(snapshot.ready?'Rekonsiliasi subledger disahkan oleh reviewer.':'Rekonsiliasi menemukan baris tanpa pihak terverifikasi atau pemegang BK. Perbaiki data dan buat snapshot ulang.',snapshot.ready?'success':'error');
+      }catch(error){toast('Verifikasi subledger ditolak: '+error.message,'error');}
+    }
+
     function accountingId(prefix) { const token=(window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2,12)); return prefix+'-'+token; }
     async function ensureAccountingFoundation() {
       const current=await getAll('chart_accounts'), known=new Set(current.map(a=>String(a.code)));
@@ -8562,6 +8645,8 @@ async function loadLegacySourceIntoManualJournal(){
       const inventoryDate=document.getElementById('inventoryMovementDate');if(inventoryDate&&!inventoryDate.value)inventoryDate.value=todayStr();
       const countDate=document.getElementById('inventoryCountDate');if(countDate&&!countDate.value)countDate.value=todayStr();
       await loadInventoryCountReview();
+      const subledgerDate=document.getElementById('subledgerReconciliationDate');if(subledgerDate&&!subledgerDate.value)subledgerDate.value=todayStr();
+      await loadSubledgerReconciliationReview();
       updateRemindBanner();
       updateArchiveInfo();
       renderLudjuModuleTable();
