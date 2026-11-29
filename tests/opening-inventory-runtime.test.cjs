@@ -12,9 +12,9 @@ function open(name){return new Promise((resolve,reject)=>{const r=indexedDB.open
 function putRaw(db,store,value){return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readwrite');tx.objectStore(store).put(value);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}
 function allRaw(db,store){return new Promise((resolve,reject)=>{const tx=db.transaction(store),r=tx.objectStore(store).getAll();r.onsuccess=()=>resolve(r.result||[]);r.onerror=()=>reject(r.error);});}
 async function run(){
- const db=await open('opening-inventory-'+Date.now());let seq=0;
+ const db=await open('opening-inventory-'+Date.now());let seq=0,lineSeq=0;
  for(const account of [{code:'1105',type:'asset'},{code:'3401',type:'equity'}])await putRaw(db,'chart_accounts',account);
- const validate=lines=>{let debit=0,credit=0;const normalized=lines.map((line,i)=>{debit+=Number(line.debit||0);credit+=Number(line.credit||0);return{...line,id:line.id||'JL-'+i,line_no:i+1};});if(debit!==credit||normalized.length<2)throw new Error('unbalanced');return{lines:normalized,debit_total:debit,credit_total:credit};};
+ const validate=lines=>{let debit=0,credit=0;const normalized=lines.map((line,i)=>{debit+=Number(line.debit||0);credit+=Number(line.credit||0);return{...line,id:line.id||'JL-'+(++lineSeq),line_no:i+1};});if(debit!==credit||normalized.length<2)throw new Error('unbalanced');return{lines:normalized,debit_total:debit,credit_total:credit};};
  const ctx={db,indexedDB,currentAppUser:{id:'U-ACCOUNTANT',username:'acct1',role:'accountant'},
   accountingId:p=>p+'-'+(++seq),accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||'')),
   accountingValidateJournalLines:validate,ensureAccountingFoundation:async()=>{},
@@ -42,15 +42,22 @@ async function run(){
  assert.equal(records[0].status,'posted');assert.equal(records[0].posted_by,'U-ACCOUNTANT');
  assert.equal(movements[0].status,'posted');assert.equal(movements[0].posted_by,'U-ACCOUNTANT');
  assert.equal(journals[0].status,'posted');assert.equal(journals[0].posted_by,'U-ACCOUNTANT');
+ const firstJournalLines=(await allRaw(db,'journal_lines')).filter(line=>line.journal_id===version.journal_id);
+ assert.equal(firstJournalLines.length,2);const firstLineIds=new Set(firstJournalLines.map(line=>line.id));
  const position=helper(movements,'ITEM-A','2026-01-31');assert.equal(position.quantity,10);assert.equal(position.value,1000);
  // A second opening draft can be voided; its linked movement must be voided atomically too.
  const second=await ctx.saveOpeningBalanceVersion({effective_date:'2026-01-02',reason:'Saldo awal barang kedua',evidence_reference:'OPENING-TRIAL-BALANCE-2',
   lines:[{account_code:'1105',debit:200,credit:0},{account_code:'3401',debit:0,credit:200}],
   inventory_opening_movements:[{...movement,id:'INV-OPEN-B',item_id:'ITEM-B',qty_in:2,unit_cost:100,total_cost:200,qty_after:2,value_after:200,source_id:null,source_key:null}]});
+ const secondJournalLines=(await allRaw(db,'journal_lines')).filter(line=>line.journal_id===second.journal_id);
+ assert.equal(secondJournalLines.length,2);assert.ok(secondJournalLines.every(line=>!firstLineIds.has(line.id)),'journal line IDs must be unique across separate journal drafts');
  await ctx.voidManualJournal(second.journal_id);
- records=await allRaw(db,'opening_balance_versions');movements=await allRaw(db,'inventory_movements');
+ records=await allRaw(db,'opening_balance_versions');movements=await allRaw(db,'inventory_movements');journals=await allRaw(db,'journal_entries');
  assert.equal(records.find(row=>row.id===second.id).status,'void');
  assert.equal(movements.find(row=>row.id==='INV-OPEN-B').status,'void');
+ assert.equal(movements.find(row=>row.id==='INV-OPEN-A').status,'posted','voiding the second draft must not alter the first posted movement');
+ assert.equal(journals.find(row=>row.id===version.journal_id).status,'posted');
+ assert.equal(journals.find(row=>row.id===second.journal_id).status,'void');
  db.close();
  console.log('Opening inventory runtime tests: per-SKU opening valuation, control-account tie, authenticated posting and linked draft void passed.');
 }
