@@ -2144,6 +2144,42 @@
           <button class="btn btn-outline btn-sm" type="button" onclick="removePin()">Nonaktifkan Kunci</button>
         </div>
       </div>
+      <div class="card settings-anchor" id="settings-identitas-pengguna">
+        <div class="card-title">Identitas Pengguna & Otorisasi Reviewer</div>
+        <p style="font-size:.76rem;color:var(--muted);">Akun individual dipakai untuk mengikat persetujuan ledger ke pengguna aktif. Ini adalah kontrol lokal pada perangkat/browser ini, bukan layanan identitas server atau tanda tangan digital tersertifikasi. Jangan berbagi akun.</p>
+        <div id="appUserStatus" role="status" style="font-size:.8rem;margin:8px 0;">Memeriksa akun…</div>
+        <div id="appUserBootstrap" style="display:none;border:1px solid var(--border);border-radius:9px;padding:12px;margin:10px 0;">
+          <strong>Inisialisasi administrator pertama</strong>
+          <p style="font-size:.74rem;color:var(--muted);">Hanya muncul jika belum ada akun. Buat akun administrator unik. Simpan kredensial dengan aman.</p>
+          <div class="form-group"><label>Nama lengkap</label><input id="appUserBootstrapName" class="form-control" maxlength="100" autocomplete="name" /></div>
+          <div class="form-group"><label>Username (3–32 karakter)</label><input id="appUserBootstrapUsername" class="form-control" maxlength="32" autocomplete="username" /></div>
+          <div class="form-group"><label>Password (minimal 12 karakter)</label><input id="appUserBootstrapPassword" type="password" class="form-control" maxlength="128" autocomplete="new-password" /></div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="bootstrapFirstAppAdmin()">Buat Administrator Pertama</button>
+        </div>
+        <div id="appUserLogin" style="display:none;border:1px solid var(--border);border-radius:9px;padding:12px;margin:10px 0;">
+          <strong>Masuk sebagai pengguna</strong>
+          <div class="grid-2" style="margin-top:8px;">
+            <div class="form-group"><label>Username</label><input id="appUserLoginUsername" class="form-control" maxlength="32" autocomplete="username" /></div>
+            <div class="form-group"><label>Password</label><input id="appUserLoginPassword" type="password" class="form-control" maxlength="128" autocomplete="current-password" /></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="loginAppUser()">Masuk</button>
+        </div>
+        <div id="appUserSession" style="display:none;border:1px solid var(--border);border-radius:9px;padding:12px;margin:10px 0;">
+          <div id="appUserSessionLabel" style="font-size:.82rem;margin-bottom:8px;"></div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="logoutAppUser()">Keluar dari akun</button>
+        </div>
+        <div id="appUserAdmin" style="display:none;border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
+          <strong>Tambah akun pengguna</strong>
+          <div class="grid-2" style="margin-top:8px;">
+            <div class="form-group"><label>Nama lengkap</label><input id="appUserNewName" class="form-control" maxlength="100" /></div>
+            <div class="form-group"><label>Username</label><input id="appUserNewUsername" class="form-control" maxlength="32" /></div>
+            <div class="form-group"><label>Peran</label><select id="appUserNewRole" class="form-control"><option value="operator">Operator</option><option value="accountant">Akuntansi</option><option value="reviewer">Reviewer</option><option value="admin">Administrator</option></select></div>
+            <div class="form-group"><label>Password (minimal 12 karakter)</label><input id="appUserNewPassword" type="password" class="form-control" maxlength="128" autocomplete="new-password" /></div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="createAppUser()">Tambah Pengguna</button>
+        </div>
+        <div id="appUserList" style="font-size:.76rem;margin-top:12px;"></div>
+      </div>
       <div class="card settings-anchor" id="settings-identitas">
         <div class="card-title">Identitas Usaha & Periode</div>
         <div class="form-group">
@@ -2403,8 +2439,8 @@
   <script>
     // ===================== CONFIG & CONSTANTS =====================
     const DB_NAME = 'LUDJU_REPORT_DB';
-    const DB_VERSION = 14; // v14: subledger BK per pemegang
-    const APP_VERSION = '1.10.15-Pro';
+    const DB_VERSION = 15; // v15: akun pengguna dan otorisasi reviewer lokal
+    const APP_VERSION = '1.10.16-Pro';
     const FS_HANDLE_ID = 'fs_backup_dir';
 
     /**
@@ -2629,6 +2665,7 @@
           addStore('inventory_movements',{keyPath:'id'},[['item_id','item_id',false],['tanggal','tanggal',false],['source_id','source_id',false]]);
           addStore('import_staging',{keyPath:'id'},[['batch_id','batch_id',false],['status','status',false]]);
           addStore('change_history',{keyPath:'id',autoIncrement:true},[['target_id','target_id',false],['changed_at','changed_at',false]]);
+          addStore('app_users',{keyPath:'id'},[['username','username',true],['role','role',false],['active','active',false]]);
           // v13: indeks gabungan untuk query Buku Besar tanpa memuat seluruh ledger.
           const upgradeTx = e.target.transaction;
           const jlStore = upgradeTx.objectStore('journal_lines');
@@ -2672,7 +2709,7 @@
     const ACCOUNTING_DEFAULT_ACCOUNTS = [
       ['1101','Kas Tunai','asset','debit','Aset Lancar','active'],['1102','Bank','asset','debit','Aset Lancar','active'],['1103','Piutang Settlement QRIS','asset','debit','Aset Lancar','active'],['1104','Piutang Usaha Anggota','asset','debit','Aset Lancar','active'],['1105','Persediaan Barang Dagang','asset','debit','Aset Lancar','active'],['1106','Uang Muka / Bon Kas','asset','debit','Aset Lancar','active'],['1107','Simpanan / Deposito Sibuhar','asset','debit','Aset Lancar','active'],['1108','Uang Muka Pemasok','asset','debit','Aset Lancar','active'],['1201','Inventaris / Aset Tetap','asset','debit','Aset Tetap','active'],['1291','Akumulasi Penyusutan Inventaris','contra_asset','credit','Aset Tetap','active'],['2101','Hutang Usaha / Pemasok','liability','credit','Liabilitas Jangka Pendek','active'],['2102','Uang Muka Pelanggan','liability','credit','Liabilitas Jangka Pendek','active'],['2103','Titipan Pihak Ketiga','liability','credit','Liabilitas Jangka Pendek','needs_review'],['2104','Pinjaman / Utang Pihak Lain','liability','credit','Liabilitas','needs_review'],['3101','Simpanan Pokok Anggota','equity','credit','Ekuitas','needs_review'],['3102','Simpanan Wajib Anggota','equity','credit','Ekuitas','needs_review'],['3201','Modal Penyerta','equity','credit','Ekuitas','needs_review'],['3301','Cadangan Koperasi','equity','credit','Ekuitas','active'],['3401','SHU Belum Dibagi / Ditahan','equity','credit','Ekuitas','active'],['4101','Penjualan Barang','revenue','credit','Pendapatan','active'],['4190','Pendapatan Operasional Lain','revenue','credit','Pendapatan','active'],['4191','Retur / Pengurang Penjualan','contra_revenue','debit','Pendapatan','active'],['4199','Pendapatan Lain-lain','revenue','credit','Pendapatan','needs_review'],['5101','Harga Pokok Penjualan','expense','debit','Beban Pokok','active'],['6101','Beban Operasional','expense','debit','Beban','active'],['6102','Beban Gaji / Imbalan','expense','debit','Beban','active'],['6103','Beban Transportasi','expense','debit','Beban','active'],['6104','Beban Administrasi Bank / MDR','expense','debit','Beban','active'],['6105','Beban Penyusutan','expense','debit','Beban','active'],['6199','Beban Lain-lain','expense','debit','Beban','needs_review']
     ].map(([code,name,type,normal_balance,group,classification_status]) => ({code,name,type,normal_balance,group,classification_status,active:true,system:true}));
-    const LEDGER_BACKUP_STORES = ["chart_accounts","journal_entries","journal_lines","opening_balance_versions","accounting_periods","payment_accounts","settlements","subledger_parties","bk_accountability","inventory_items","inventory_movements","import_staging","change_history"];
+    const LEDGER_BACKUP_STORES = ["chart_accounts","journal_entries","journal_lines","opening_balance_versions","accounting_periods","payment_accounts","settlements","subledger_parties","bk_accountability","inventory_items","inventory_movements","import_staging","change_history","app_users"];
     function accountingId(prefix) { const token=(window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2,12)); return prefix+'-'+token; }
     async function ensureAccountingFoundation() {
       const current=await getAll('chart_accounts'), known=new Set(current.map(a=>String(a.code)));
@@ -4068,8 +4105,8 @@
     async function calcLedgerFinancials(from,to) {
       const start=from||'0001-01-01',end=to||'9999-12-31';
       if(!accountingIsValidDate(start)||!accountingIsValidDate(end)||start>end)throw new Error('Rentang tanggal ledger tidak valid.');
-      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory]=await Promise.all([
-        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history')
+      const [accounts,allLines,entries,legacyRows,openingVersions,changeHistory,appUsers]=await Promise.all([
+        getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users')
       ]);
       const postedLines=allLines.filter(line=>line.status==='posted'&&line.tanggal&&line.tanggal<=end);
       const periodLines=postedLines.filter(line=>line.tanggal>=start);
@@ -4132,12 +4169,15 @@
         return !!(current&&current.source_type==='inventory'&&current.source_id);
       };
       const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
+      const userById=new Map(appUsers.map(user=>[String(user.id),user]));
       const hasSignoffEvidence=(action,scope)=>changeHistory.some(record=>{
         const evidence=String(record.evidence_reference||record.evidence||'').trim();
+        const reviewerUser=userById.get(String(record.reviewer_user_id||''));
         const reviewer=String(record.reviewer||'').trim();
         const timestamp=String(record.changed_at||'').trim();
+        const authorized=!!reviewerUser&&reviewerUser.active!==false&&['admin','reviewer'].includes(reviewerUser.role)&&reviewer===reviewerUser.username&&record.reviewer_role===reviewerUser.role;
         const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
-        return record.action===action&&!!evidence&&!!reviewer&&reviewer!=='system-rule'&&!!timestamp&&scopeMatches;
+        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches;
       });
       const inventorySignoffEvidence=hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of');
       const subledgerSignoffEvidence=hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of');
@@ -6593,6 +6633,123 @@ function buildLedgerLaporanRows(ledger,type) {
       updateRemindBanner();
     }
 
+
+    // ===================== INDIVIDUAL APP USERS =====================
+    const APP_USER_ROLES = ['admin','reviewer','accountant','operator'];
+    const APP_USER_PBKDF2_ITERATIONS = 180000;
+    const APP_USER_SESSION_MS = 15 * 60 * 1000;
+    let currentAppUser = null;
+    let appUserSessionExpiresAt = 0;
+
+    function appUserRandomHex(bytes=16) {
+      const data=new Uint8Array(bytes);crypto.getRandomValues(data);
+      return Array.from(data).map(value=>value.toString(16).padStart(2,'0')).join('');
+    }
+    async function hashAppUserPassword(password,saltHex) {
+      const salt=Uint8Array.from(String(saltHex).match(/.{2}/g)||[],pair=>parseInt(pair,16));
+      if(salt.length!==16)throw new Error('Salt akun tidak valid.');
+      const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(password)),'PBKDF2',false,['deriveBits']);
+      const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:APP_USER_PBKDF2_ITERATIONS,hash:'SHA-256'},key,256);
+      return Array.from(new Uint8Array(bits)).map(value=>value.toString(16).padStart(2,'0')).join('');
+    }
+    function appUserSafeEqual(left,right) {
+      const a=String(left||''),b=String(right||'');if(a.length!==b.length)return false;
+      let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;
+    }
+    function appUserSessionValid() {
+      if(!currentAppUser||appUserSessionExpiresAt<=Date.now()){currentAppUser=null;appUserSessionExpiresAt=0;return false;}
+      return true;
+    }
+    function requireAppRole(roles) {
+      if(!appUserSessionValid())throw new Error('Sesi pengguna berakhir. Masuk kembali untuk melanjutkan.');
+      if(!Array.isArray(roles)||!roles.includes(currentAppUser.role))throw new Error('Peran akun tidak memiliki kewenangan untuk tindakan ini.');
+      return currentAppUser;
+    }
+    async function loadAppUsersUI() {
+      if(!db||!db.objectStoreNames.contains('app_users'))return;
+      const users=await getAll('app_users'),status=document.getElementById('appUserStatus');
+      const bootstrap=document.getElementById('appUserBootstrap'),login=document.getElementById('appUserLogin');
+      const session=document.getElementById('appUserSession'),admin=document.getElementById('appUserAdmin');
+      const list=document.getElementById('appUserList');
+      const valid=appUserSessionValid(),active=users.filter(user=>user.active!==false);
+      if(status)status.textContent=users.length?'Akun terdaftar: '+users.length+' · Aktif: '+active.length:'Belum ada akun individual. Persetujuan ledger dinonaktifkan sampai administrator dibuat.';
+      if(bootstrap)bootstrap.style.display=users.length?'none':'block';
+      if(login)login.style.display=users.length&&!valid?'block':'none';
+      if(session)session.style.display=valid?'block':'none';
+      if(admin)admin.style.display=valid&&currentAppUser.role==='admin'?'block':'none';
+      const label=document.getElementById('appUserSessionLabel');
+      if(label&&valid)label.textContent='Masuk: '+currentAppUser.full_name+' ('+currentAppUser.username+') · '+currentAppUser.role+' · sesi 15 menit';
+      if(list)list.innerHTML=users.length?'<strong>Daftar akun</strong><ul style="margin:5px 0;padding-left:18px;">'+users.map(user=>'<li>'+accountingEscapeHtml(user.full_name)+' · '+accountingEscapeHtml(user.username)+' · '+accountingEscapeHtml(user.role)+' · '+(user.active===false?'Nonaktif':'Aktif')+'</li>').join('')+'</ul>':'';
+    }
+    async function bootstrapFirstAppAdmin() {
+      try {
+        const full_name=((document.getElementById('appUserBootstrapName')||{}).value||'').trim();
+        const username=((document.getElementById('appUserBootstrapUsername')||{}).value||'').trim().toLowerCase();
+        const password=(document.getElementById('appUserBootstrapPassword')||{}).value||'';
+        if(full_name.length<3||!/^[a-z0-9._-]{3,32}$/.test(username)||password.length<12)throw new Error('Nama, username (3–32 karakter), dan password minimal 12 karakter wajib valid.');
+        const salt=appUserRandomHex(),password_hash=await hashAppUserPassword(password,salt),now=new Date().toISOString();
+        await new Promise((resolve,reject)=>{
+          let tx;try{tx=db.transaction(['app_users','audit_log'],'readwrite');const store=tx.objectStore('app_users'),count=store.count();
+            count.onsuccess=()=>{if(count.result!==0){try{tx.abort();}catch(_){}return;}store.add({id:accountingId('USR'),username,full_name,role:'admin',salt,password_hash,active:true,failed_attempts:0,created_at:now,created_by:'bootstrap'});tx.objectStore('audit_log').add({waktu:now,aksi:'BOOTSTRAP_ADMIN_USER',target_id:username,keterangan:'Administrator pertama dibuat pada perangkat lokal.'});};
+            tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Pembuatan administrator gagal'));tx.onabort=()=>reject(tx.error||new Error('Administrator sudah dibuat atau transaksi dibatalkan.'));
+          }catch(e){if(tx){try{tx.abort();}catch(_){}}reject(e);}
+        });
+        currentAppUser={id:(await getAll('app_users')).find(user=>user.username===username).id,username,full_name,role:'admin',active:true};appUserSessionExpiresAt=Date.now()+APP_USER_SESSION_MS;
+        const input=document.getElementById('appUserBootstrapPassword');if(input)input.value='';
+        await loadAppUsersUI();toast('Administrator pertama berhasil dibuat. Simpan kredensial secara aman.','success');
+      }catch(error){toast('Inisialisasi akun ditolak: '+error.message,'error');}
+    }
+    async function loginAppUser() {
+      try {
+        const username=((document.getElementById('appUserLoginUsername')||{}).value||'').trim().toLowerCase();
+        const password=(document.getElementById('appUserLoginPassword')||{}).value||'';
+        const user=(await getAll('app_users')).find(row=>row.username===username);
+        if(!user||user.active===false)throw new Error('Username atau password tidak benar.');
+        if(Number(user.locked_until||0)>Date.now())throw new Error('Akun sementara dikunci karena terlalu banyak percobaan gagal.');
+        const hash=await hashAppUserPassword(password,user.salt);
+        if(!appUserSafeEqual(hash,user.password_hash)){
+          const attempts=(Number(user.failed_attempts)||0)+1,locked_until=attempts>=5?Date.now()+5*60*1000:0;
+          await put('app_users',{...user,failed_attempts:attempts,locked_until});
+          throw new Error(locked_until?'Akun dikunci 5 menit.':'Username atau password tidak benar.');
+        }
+        const updated={...user,failed_attempts:0,locked_until:0,last_login_at:new Date().toISOString()};
+        await put('app_users',updated);
+        currentAppUser={id:user.id,username:user.username,full_name:user.full_name,role:user.role,active:true};
+        appUserSessionExpiresAt=Date.now()+APP_USER_SESSION_MS;
+        const input=document.getElementById('appUserLoginPassword');if(input)input.value='';
+        await put('audit_log',{waktu:new Date().toISOString(),aksi:'APP_USER_LOGIN',target_id:user.id,keterangan:'Login akun '+user.username});
+        await loadAppUsersUI();toast('Berhasil masuk sebagai '+user.full_name+'.','success');
+      }catch(error){toast('Login gagal: '+error.message,'error');}
+    }
+    async function logoutAppUser() {
+      const user=currentAppUser;
+      if(user)await put('audit_log',{waktu:new Date().toISOString(),aksi:'APP_USER_LOGOUT',target_id:user.id,keterangan:'Logout akun '+user.username});
+      currentAppUser=null;appUserSessionExpiresAt=0;await loadAppUsersUI();toast('Sesi pengguna ditutup.','success');
+    }
+    async function createAppUser() {
+      try {
+        const actor=requireAppRole(['admin']);
+        const full_name=((document.getElementById('appUserNewName')||{}).value||'').trim();
+        const username=((document.getElementById('appUserNewUsername')||{}).value||'').trim().toLowerCase();
+        const role=(document.getElementById('appUserNewRole')||{}).value||'operator';
+        const password=(document.getElementById('appUserNewPassword')||{}).value||'';
+        if(full_name.length<3||!/^[a-z0-9._-]{3,32}$/.test(username)||!APP_USER_ROLES.includes(role)||password.length<12)throw new Error('Nama, username, peran, dan password minimal 12 karakter wajib valid.');
+        const salt=appUserRandomHex(),password_hash=await hashAppUserPassword(password,salt),now=new Date().toISOString();
+        await new Promise((resolve,reject)=>{
+          let tx;try{tx=db.transaction(['app_users','audit_log'],'readwrite');tx.objectStore('app_users').add({id:accountingId('USR'),username,full_name,role,salt,password_hash,active:true,failed_attempts:0,created_at:now,created_by:actor.id});tx.objectStore('audit_log').add({waktu:now,aksi:'APP_USER_CREATED',target_id:username,keterangan:'Peran '+role+' · dibuat oleh '+actor.username});tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Username mungkin sudah digunakan.'));tx.onabort=()=>reject(tx.error||new Error('Pembuatan akun dibatalkan.'));
+        }catch(e){if(tx){try{tx.abort();}catch(_){}}reject(e);}
+        });
+        ['appUserNewName','appUserNewUsername','appUserNewPassword'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+        await loadAppUsersUI();toast('Akun '+username+' berhasil dibuat.','success');
+      }catch(error){toast('Pembuatan akun ditolak: '+error.message,'error');}
+    }
+    async function verifyCurrentAppUserPassword(password,allowedRoles=['admin','reviewer']) {
+      const user=requireAppRole(allowedRoles),rows=await getAll('app_users'),stored=rows.find(row=>row.id===user.id);
+      if(!stored||stored.active===false||!appUserSafeEqual(await hashAppUserPassword(password,stored.salt),stored.password_hash))throw new Error('Autentikasi ulang reviewer gagal.');
+      appUserSessionExpiresAt=Date.now()+APP_USER_SESSION_MS;
+      return user;
+    }
+
     async function hashSecret(value, kind) {
       // kind: 'pin' | 'pass' — salt berbeda agar hash tidak saling tukar
       const prefix = kind === 'pass' ? 'LUDJU-PASS|' : 'LUDJU-PIN|';
@@ -7990,6 +8147,7 @@ async function loadLegacySourceIntoManualJournal(){
       updateFolderBackupUI();
       await ensureDefaultCredentials();
       updatePinStatusUI();
+      await loadAppUsersUI();
       updateRemindBanner();
       updateArchiveInfo();
       renderLudjuModuleTable();
