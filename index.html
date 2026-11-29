@@ -2884,6 +2884,130 @@
       }catch(error){toast('Mutasi inventory ditolak: '+error.message,'error');}
     }
 
+
+    // ===================== PHYSICAL INVENTORY COUNTS =====================
+    let selectedInventoryCountId=null;
+    async function startInventoryCount(event) {
+      event.preventDefault();
+      try{
+        const actor=requireAppRole(['admin','accountant']);
+        const asOfDate=(document.getElementById('inventoryCountDate')||{}).value||'';
+        const evidence=((document.getElementById('inventoryCountEvidence')||{}).value||'').trim();
+        if(!accountingIsValidDate(asOfDate)||!evidence)throw new Error('Tanggal cut-off dan referensi lembar opname wajib diisi.');
+        const items=(await getAll('inventory_items')).filter(item=>item.active!==false);
+        if(!items.length)throw new Error('Master barang belum tersedia. Buat SKU terlebih dahulu.');
+        const movements=await getAll('inventory_movements');
+        if(movements.some(row=>row.status==='draft'))throw new Error('Selesaikan atau batalkan seluruh draft mutasi inventory sebelum memulai opname.');
+        const id=accountingId('INV-COUNT'),now=new Date().toISOString(),lines=[];
+        for(const item of items){
+          const position=calculateInventoryPositionFromRows(movements,item.id,asOfDate);
+          lines.push({id:id+'::'+item.id,count_id:id,item_id:item.id,sku:item.sku,name:item.name,unit:item.unit,
+            system_quantity:position.quantity,system_value:position.value,average_cost:position.average_cost,movement_count:position.movement_count,
+            physical_quantity:null,variance_qty:null,variance_value:null,status:'pending'});
+        }
+        const snapshot=lines.map(line=>({item_id:line.item_id,quantity:line.system_quantity,value:line.system_value,movement_count:line.movement_count}));
+        const count={id,as_of_date:asOfDate,status:'draft',evidence_reference:evidence,created_at:now,created_by:actor.id,
+          line_count:lines.length,ledger_total_quantity:lines.reduce((n,line)=>n+line.system_quantity,0),
+          ledger_total_value:lines.reduce((n,line)=>n+line.system_value,0),ledger_snapshot:snapshot};
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['inventory_counts','inventory_count_lines','audit_log'],'readwrite');
+          tx.objectStore('inventory_counts').add(count);lines.forEach(line=>tx.objectStore('inventory_count_lines').add(line));
+          tx.objectStore('audit_log').add({waktu:now,aksi:'INVENTORY_COUNT_STARTED',target_id:id,keterangan:asOfDate+' · '+evidence+' · '+lines.length+' SKU'});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Pembuatan sesi opname gagal'));tx.onabort=()=>reject(tx.error||new Error('Sesi opname dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        selectedInventoryCountId=id;await loadInventoryCountReview();toast('Sesi opname dibuat. Masukkan kuantitas fisik setiap SKU.','success');
+      }catch(error){toast('Sesi opname ditolak: '+error.message,'error');}
+    }
+    async function loadInventoryCountReview() {
+      const select=document.getElementById('inventoryCountSelect'),status=document.getElementById('inventoryCountStatus'),panel=document.getElementById('inventoryCountReviewPanel'),body=document.getElementById('inventoryCountLinesBody');
+      if(!select||!db||!db.objectStoreNames.contains('inventory_counts'))return;
+      const counts=await getAll('inventory_counts');counts.sort((a,b)=>String(b.as_of_date).localeCompare(String(a.as_of_date))||String(b.created_at).localeCompare(String(a.created_at)));
+      const selected=select.value||selectedInventoryCountId;
+      select.innerHTML='<option value="">Pilih sesi opname</option>'+counts.map(count=>'<option value="'+accountingEscapeHtml(count.id)+'">'+accountingEscapeHtml(count.as_of_date+' · '+count.status+' · '+count.id)+'</option>').join('');
+      selectedInventoryCountId=counts.some(count=>String(count.id)===String(selected))?String(selected):(counts[0]?String(counts[0].id):null);
+      select.value=selectedInventoryCountId||'';
+      const count=counts.find(row=>String(row.id)===String(selectedInventoryCountId));
+      if(!count){if(status)status.textContent='Belum ada sesi opname.';if(panel)panel.style.display='none';return;}
+      const lines=(await getAll('inventory_count_lines')).filter(line=>String(line.count_id)===String(count.id)).sort((a,b)=>String(a.sku).localeCompare(String(b.sku)));
+      const editable=['draft','counted'].includes(count.status);
+      if(status)status.textContent='Tanggal '+count.as_of_date+' · Status '+count.status+' · SKU '+lines.length+' · Ledger '+formatRp(count.ledger_total_value)+' · Reviewer '+(count.reviewer||'belum ada')+(count.variance_count?' · Selisih '+count.variance_count+' SKU':'');
+      if(panel)panel.style.display='block';
+      if(body)body.innerHTML=lines.map(line=>'<tr><td>'+accountingEscapeHtml(line.sku+' — '+line.name)+'<br><small>'+accountingEscapeHtml(line.unit)+'</small></td><td class="text-right">'+line.system_quantity+'</td><td class="text-right"><input type="number" min="0" step="1" data-count-line="'+accountingEscapeHtml(line.id)+'" class="form-control" style="min-width:85px;text-align:right;" value="'+(line.physical_quantity==null?'':line.physical_quantity)+'" '+(editable?'':'disabled')+' /></td><td class="text-right">'+formatRp(Math.round(line.average_cost||0))+'</td><td class="text-right">'+(line.variance_qty==null?'—':line.variance_qty)+'</td></tr>').join('')||'<tr><td colspan="5" class="empty">Tidak ada baris SKU.</td></tr>';
+      ['inventoryCountReviewerPassword','inventoryCountVerificationEvidence'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=!editable;});
+      const verifyButton=document.querySelector('#inventoryCountReviewPanel button[onclick="verifyInventoryCount()"]');
+      const saveButton=document.querySelector('#inventoryCountReviewPanel button[onclick="saveInventoryCountLines()"]');
+      if(verifyButton)verifyButton.disabled=!editable||count.status!=='counted';
+      if(saveButton)saveButton.disabled=!editable;
+    }
+    async function saveInventoryCountLines() {
+      try{
+        const actor=requireAppRole(['admin','accountant']),countId=selectedInventoryCountId;
+        const count=(await getAll('inventory_counts')).find(row=>String(row.id)===String(countId));
+        if(!count||!['draft','counted'].includes(count.status))throw new Error('Sesi opname tidak dapat diedit.');
+        const lines=(await getAll('inventory_count_lines')).filter(line=>String(line.count_id)===String(countId));
+        const inputs=Array.from(document.querySelectorAll('#inventoryCountLinesBody input[data-count-line]'));
+        if(inputs.length!==lines.length)throw new Error('Baris hitung tidak lengkap. Muat ulang sesi opname.');
+        const byId=new Map(inputs.map(input=>[String(input.getAttribute('data-count-line')),input.value]));
+        const now=new Date().toISOString(),updated=[];
+        for(const line of lines){
+          const raw=byId.get(String(line.id));if(raw==null||raw==='')throw new Error('Isi kuantitas fisik untuk seluruh SKU.');
+          const physical=Number(raw);if(!Number.isSafeInteger(physical)||physical<0)throw new Error('Kuantitas fisik harus bilangan bulat nol atau lebih.');
+          const variance=physical-line.system_quantity;
+          updated.push({...line,physical_quantity:physical,variance_qty:variance,variance_value:Math.round(variance*(line.average_cost||0)),status:'counted',counted_at:now,counted_by:actor.id});
+        }
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['inventory_counts','inventory_count_lines','audit_log'],'readwrite');
+          const store=tx.objectStore('inventory_count_lines');updated.forEach(line=>store.put(line));
+          tx.objectStore('inventory_counts').put({...count,status:'counted',updated_at:now,updated_by:actor.id});
+          tx.objectStore('audit_log').add({waktu:now,aksi:'INVENTORY_COUNT_LINES_SAVED',target_id:countId,keterangan:'Kuantitas fisik disimpan untuk '+updated.length+' SKU.'});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Simpan hasil opname gagal'));tx.onabort=()=>reject(tx.error||new Error('Simpan hasil opname dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        await loadInventoryCountReview();toast('Hasil hitung fisik disimpan. Reviewer dapat melakukan verifikasi.','success');
+      }catch(error){toast('Simpan hasil opname ditolak: '+error.message,'error');}
+    }
+    async function verifyInventoryCount() {
+      try{
+        const countId=selectedInventoryCountId,counts=await getAll('inventory_counts'),count=counts.find(row=>String(row.id)===String(countId));
+        if(!count||count.status!=='counted')throw new Error('Simpan kuantitas fisik sebelum verifikasi.');
+        const password=(document.getElementById('inventoryCountReviewerPassword')||{}).value||'';
+        const evidence=((document.getElementById('inventoryCountVerificationEvidence')||{}).value||'').trim();
+        if(!evidence)throw new Error('Referensi bukti final wajib diisi.');
+        const reviewer=await verifyCurrentAppUserPassword(password,['admin','reviewer']);
+        const [lines,items,movements]=await Promise.all([
+          getAll('inventory_count_lines').then(rows=>rows.filter(line=>String(line.count_id)===String(countId))),
+          getAll('inventory_items'),getAll('inventory_movements')
+        ]);
+        if(!lines.length||lines.some(line=>line.physical_quantity==null))throw new Error('Kuantitas fisik belum lengkap.');
+        const activeItems=items.filter(item=>item.active!==false);
+        if(lines.length!==activeItems.length)throw new Error('Master SKU berubah sejak sesi dibuat. Buat sesi opname baru.');
+        for(const line of lines){
+          const current=calculateInventoryPositionFromRows(movements,line.item_id,count.as_of_date);
+          if(current.quantity!==line.system_quantity||current.value!==line.system_value||current.movement_count!==line.movement_count)throw new Error('Ledger berubah sejak sesi dibuat pada SKU '+line.sku+'. Buat sesi opname baru.');
+        }
+        const now=new Date().toISOString(),differences=lines.filter(line=>Number(line.physical_quantity)!==Number(line.system_quantity));
+        const verifiedLines=lines.map(line=>({...line,variance_qty:Number(line.physical_quantity)-line.system_quantity,
+          variance_value:Math.round((Number(line.physical_quantity)-line.system_quantity)*(line.average_cost||0)),
+          status:differences.length?'variance':'verified',reviewed_at:now,reviewed_by:reviewer.id}));
+        const status=differences.length?'variance':'verified';
+        const updatedCount={...count,status,reviewed_at:now,reviewed_by:reviewer.id,reviewer:reviewer.username,reviewer_role:reviewer.role,
+          verification_evidence:evidence,evidence_reference:evidence,variance_count:differences.length,
+          verified_total_quantity:verifiedLines.reduce((n,line)=>n+Number(line.physical_quantity||0),0),
+          verified_total_value:verifiedLines.reduce((n,line)=>n+Math.round(Number(line.physical_quantity||0)*(line.average_cost||0)),0)};
+        const history={target_type:'inventory_count',target_id:countId,changed_at:now,
+          action:status==='verified'?'LEDGER_INVENTORY_RECONCILED':'INVENTORY_COUNT_VARIANCE_REVIEWED',
+          as_of_date:count.as_of_date,evidence_reference:evidence,reviewer_user_id:reviewer.id,reviewer:reviewer.username,reviewer_role:reviewer.role,
+          variance_count:differences.length};
+        settings.ledgerInventoryReconciled=status==='verified';settings.id='app';
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['inventory_counts','inventory_count_lines','change_history','settings','audit_log'],'readwrite');
+          tx.objectStore('inventory_counts').put(updatedCount);verifiedLines.forEach(line=>tx.objectStore('inventory_count_lines').put(line));
+          tx.objectStore('change_history').add(history);tx.objectStore('settings').put(settings);
+          tx.objectStore('audit_log').add({waktu:now,aksi:history.action,target_id:countId,keterangan:evidence+' · Selisih '+differences.length+' SKU · reviewer '+reviewer.username});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Verifikasi opname gagal'));tx.onabort=()=>reject(tx.error||new Error('Verifikasi opname dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        const passEl=document.getElementById('inventoryCountReviewerPassword');if(passEl)passEl.value='';
+        await loadInventoryCountReview();await renderLedgerReportReadiness((document.getElementById('lapFrom')||{}).value,(document.getElementById('lapTo')||{}).value);
+        toast(status==='verified'?'Opname cocok. Rekonsiliasi persediaan tercatat dengan identitas reviewer.':'Ditemukan '+differences.length+' SKU berselisih. Buat mutasi penyesuaian dengan bukti, lalu lakukan opname ulang.',status==='verified'?'success':'error');
+      }catch(error){toast('Verifikasi opname ditolak: '+error.message,'error');}
+    }
+
     function accountingId(prefix) { const token=(window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2,12)); return prefix+'-'+token; }
     async function ensureAccountingFoundation() {
       const current=await getAll('chart_accounts'), known=new Set(current.map(a=>String(a.code)));
@@ -8357,6 +8481,8 @@ async function loadLegacySourceIntoManualJournal(){
       await loadAppUsersUI();
       await loadInventoryLedger();
       const inventoryDate=document.getElementById('inventoryMovementDate');if(inventoryDate&&!inventoryDate.value)inventoryDate.value=todayStr();
+      const countDate=document.getElementById('inventoryCountDate');if(countDate&&!countDate.value)countDate.value=todayStr();
+      await loadInventoryCountReview();
       updateRemindBanner();
       updateArchiveInfo();
       renderLudjuModuleTable();
