@@ -1774,7 +1774,7 @@
 <div><strong>Mutasi stok (draft jurnal)</strong>
 <form id="inventoryMovementForm" onsubmit="saveInventoryMovementDraft(event)">
 <div class="form-group"><label>Barang *</label><select id="inventoryMovementItem" class="form-control" required onchange="updateInventoryMovementPreview()"><option value="">Pilih barang</option></select></div>
-<div class="form-group"><label>Tanggal mutasi *</label><input id="inventoryMovementDate" type="date" class="form-control" required /></div>
+<div class="form-group"><label>Tanggal mutasi *</label><input id="inventoryMovementDate" type="date" class="form-control" required onchange="updateInventoryMovementPreview()" /></div>
 <div class="form-group"><label>Jenis mutasi *</label><select id="inventoryMovementType" class="form-control" required onchange="updateInventoryMovementFields()"><option value="purchase_in">Pembelian masuk</option><option value="sale_out">Barang terjual / HPP</option><option value="adjustment_in">Penyesuaian stok masuk</option><option value="adjustment_out">Penyesuaian stok keluar</option></select></div>
 <div class="form-group"><label>Jumlah *</label><input id="inventoryMovementQty" type="number" min="1" step="1" class="form-control" required oninput="updateInventoryMovementPreview()" /></div>
 <div class="form-group" id="inventoryUnitCostField"><label>Harga per unit pembelian (Rp) *</label><input id="inventoryMovementUnitCost" type="number" min="1" step="1" class="form-control" oninput="updateInventoryMovementPreview()" /></div>
