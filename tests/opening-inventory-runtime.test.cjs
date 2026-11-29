@@ -14,7 +14,7 @@ function allRaw(db,store){return new Promise((resolve,reject)=>{const tx=db.tran
 async function run(){
  const db=await open('opening-inventory-'+Date.now());let seq=0;
  for(const account of [{code:'1105',type:'asset'},{code:'3401',type:'equity'}])await putRaw(db,'chart_accounts',account);
- const validate=lines=>{let debit=0,credit=0;const normalized=lines.map((line,i)=>{debit+=Number(line.debit||0);credit+=Number(line.credit||0);return{...line,line_no:i+1};});if(debit!==credit||normalized.length<2)throw new Error('unbalanced');return{lines:normalized,debit_total:debit,credit_total:credit};};
+ const validate=lines=>{let debit=0,credit=0;const normalized=lines.map((line,i)=>{debit+=Number(line.debit||0);credit+=Number(line.credit||0);return{...line,id:line.id||'JL-'+i,line_no:i+1};});if(debit!==credit||normalized.length<2)throw new Error('unbalanced');return{lines:normalized,debit_total:debit,credit_total:credit};};
  const ctx={db,indexedDB,currentAppUser:{id:'U-ACCOUNTANT',username:'acct1',role:'accountant'},
   accountingId:p=>p+'-'+(++seq),accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||'')),
   accountingValidateJournalLines:validate,ensureAccountingFoundation:async()=>{},
