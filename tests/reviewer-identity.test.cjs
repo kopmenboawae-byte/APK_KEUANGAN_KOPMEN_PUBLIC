@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const {webcrypto}=require('node:crypto');
 const {TextEncoder}=require('node:util');
 const html=fs.readFileSync('index.html','utf8');
-assert.match(html,/const DB_VERSION\s*=\s*15/,'database version must include app user store');
+assert.match(html,/const DB_VERSION\s*=\s*(?:1[5-9]|[2-9]\d)/,'database version must include app user store and later schema upgrades');
 assert.match(html,/addStore\('app_users',[\s\S]*?\['username','username',true\]/,'user store must enforce unique usernames');
 assert.match(html,/deriveBits\(\{name:'PBKDF2',[\s\S]*?iterations:APP_USER_PBKDF2_ITERATIONS,hash:'SHA-256'/,'passwords must use salted PBKDF2-SHA256');
 assert.match(html,/const APP_USER_PBKDF2_ITERATIONS\s*=\s*180000/,'PBKDF2 work factor must remain explicit');
