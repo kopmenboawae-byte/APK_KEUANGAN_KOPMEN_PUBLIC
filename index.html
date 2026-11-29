@@ -2977,7 +2977,8 @@
         ]);
         if(!lines.length||lines.some(line=>line.physical_quantity==null))throw new Error('Kuantitas fisik belum lengkap.');
         const activeItems=items.filter(item=>item.active!==false);
-        if(lines.length!==activeItems.length)throw new Error('Master SKU berubah sejak sesi dibuat. Buat sesi opname baru.');
+        const activeIds=new Set(activeItems.map(item=>String(item.id)));
+        if(lines.length!==activeItems.length||new Set(lines.map(line=>String(line.item_id))).size!==activeItems.length||lines.some(line=>!activeIds.has(String(line.item_id))))throw new Error('Master SKU berubah sejak sesi dibuat. Buat sesi opname baru.');
         for(const line of lines){
           const current=calculateInventoryPositionFromRows(movements,line.item_id,count.as_of_date);
           if(current.quantity!==line.system_quantity||current.value!==line.system_value||current.movement_count!==line.movement_count)throw new Error('Ledger berubah sejak sesi dibuat pada SKU '+line.sku+'. Buat sesi opname baru.');
@@ -4503,8 +4504,9 @@
         const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
         return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches&&(!targetId||String(record.target_id)===String(targetId))&&(!reviewerId||String(record.reviewer_user_id)===String(reviewerId));
       });
-      const verifiedInventoryCounts=inventoryCounts.filter(count=>count.status==='verified'&&count.as_of_date===end).sort((a,b)=>String(b.reviewed_at||'').localeCompare(String(a.reviewed_at||'')));
-      const inventoryCount=verifiedInventoryCounts[0]||null;
+      const reviewedInventoryCounts=inventoryCounts.filter(count=>['verified','variance'].includes(count.status)&&count.as_of_date===end).sort((a,b)=>String(b.reviewed_at||'').localeCompare(String(a.reviewed_at||'')));
+      const latestInventoryCount=reviewedInventoryCounts[0]||null;
+      const inventoryCount=latestInventoryCount&&latestInventoryCount.status==='verified'?latestInventoryCount:null;
       const countLines=inventoryCount?inventoryCountLines.filter(line=>String(line.count_id)===String(inventoryCount.id)):[];
       const activeInventoryItems=inventoryItems.filter(item=>item.active!==false);
       const countReviewer=inventoryCount?userById.get(String(inventoryCount.reviewed_by||'')):null;
@@ -4529,7 +4531,7 @@
       if(!trialBalanced)reasons.push('Neraca saldo ledger belum seimbang.');
       if(!balanceBalanced)reasons.push('Persamaan neraca ledger belum seimbang.');
       if(!inventoryHppBacked)reasons.push('HPP belum seluruhnya berasal dari jurnal inventory posted yang terlacak.'); 
-      if(!inventoryCount)reasons.push('Belum ada opname fisik per barang yang diverifikasi pada tanggal laporan.');
+      if(!inventoryCount)reasons.push(latestInventoryCount&&latestInventoryCount.status==='variance'?'Sesi opname terbaru pada tanggal laporan menemukan selisih yang belum diselesaikan.':'Belum ada opname fisik per barang yang diverifikasi pada tanggal laporan.');
       else if(!inventoryCountMatchesLedger)reasons.push('Hasil opname fisik tidak lagi cocok dengan snapshot inventory ledger pada tanggal laporan.');
       else if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
       else if(!inventorySignoffEvidence)reasons.push('Bukti audit rekonsiliasi persediaan/HPP untuk sesi opname ini tidak ditemukan.');
