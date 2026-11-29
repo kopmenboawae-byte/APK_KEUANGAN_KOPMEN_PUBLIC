@@ -93,7 +93,7 @@ const server=http.createServer((req,res)=>{
     await page.waitForFunction(()=>document.getElementById('laporanContent')?.textContent.includes('Basis: Transaksi Legacy'));
     const excelButton=page.locator('#page-laporan .section-title button').filter({hasText:'Excel'});
     const [excelDownload]=await Promise.all([page.waitForEvent('download'),excelButton.click()]);
-    assert.match(excelDownload.suggestedFilename(),/\\.xlsx$/);
+    assert.ok(excelDownload.suggestedFilename().endsWith('.xlsx'));
     const excelStream=await excelDownload.createReadStream(),excelChunks=[];
     for await(const chunk of excelStream)excelChunks.push(chunk);
     const excelBytes=Buffer.concat(excelChunks);
@@ -102,7 +102,7 @@ const server=http.createServer((req,res)=>{
 
     const pdfButton=page.locator('#page-laporan .section-title button').filter({hasText:'PDF'});
     const [pdfDownload]=await Promise.all([page.waitForEvent('download',{timeout:60000}),pdfButton.click()]);
-    assert.match(pdfDownload.suggestedFilename(),/\\.pdf$/);
+    assert.ok(pdfDownload.suggestedFilename().endsWith('.pdf'));
     const pdfStream=await pdfDownload.createReadStream(),pdfChunks=[];
     for await(const chunk of pdfStream)pdfChunks.push(chunk);
     const pdfBytes=Buffer.concat(pdfChunks);
