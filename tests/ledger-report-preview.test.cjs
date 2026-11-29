@@ -24,7 +24,8 @@ const accounts=[
 ];
 const lines=[
  {id:'L1',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'1101',debit:1000,credit:0,status:'posted'},
- {id:'L2',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'3401',debit:0,credit:1000,status:'posted'},
+ {id:'L2',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'3401',debit:0,credit:2000,status:'posted'},
+ {id:'L11',journal_id:'OPEN',tanggal:'2026-01-01',account_code:'1105',debit:1000,credit:0,status:'posted'},
  {id:'L3',journal_id:'SALE',tanggal:'2026-01-02',account_code:'1101',debit:1000,credit:0,status:'posted'},
  {id:'L4',journal_id:'SALE',tanggal:'2026-01-02',account_code:'4101',debit:0,credit:1000,status:'posted'},
  {id:'L5',journal_id:'COGS',tanggal:'2026-01-03',account_code:'5101',debit:400,credit:0,status:'posted'},
@@ -45,7 +46,7 @@ let legacy=[{id:'SALE-1',import_source:'FILE',tanggal:'2026-01-02'}];
 let signoffs=[];
  const signoffUsers=[{id:'USER-REVIEWER',username:'accounting-reviewer',full_name:'Accounting Reviewer',role:'reviewer',active:true},{id:'USER-ACCOUNTANT',username:'accountant1',full_name:'Accountant One',role:'accountant',active:true}];
 const inventoryMovements=[
- {id:'INV-PURCHASE-1',item_id:'ITEM-1',tanggal:'2026-01-01',movement_type:'purchase_in',qty_in:5,qty_out:0,unit_cost:200,total_cost:1000,status:'posted',posted_at:'2026-01-01T01:00:00Z'},
+ {id:'INV-OPEN-1',item_id:'ITEM-1',tanggal:'2026-01-01',movement_type:'opening_in',qty_in:5,qty_out:0,unit_cost:200,total_cost:1000,status:'posted',posted_at:'2026-01-01T01:00:00Z',journal_id:'OPEN',source_type:'opening_balance',source_id:'OB'},
  {id:'INV-COGS-1',item_id:'ITEM-1',tanggal:'2026-01-03',movement_type:'sale_out',qty_in:0,qty_out:2,unit_cost:200,total_cost:400,status:'posted',posted_at:'2026-01-03T01:00:00Z',journal_id:'COGS'}
 ];
 const inventoryItems=[{id:'ITEM-1',sku:'SKU-1',name:'Barang Uji',unit:'pcs',active:true}];
@@ -59,7 +60,7 @@ const subledgerReconciliations=[{id:'SUBREC-1',as_of_date:'2026-01-31',status:'v
 const subledgerReconciliationLines=[];
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
- getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01',journal_id:'OPEN',reason:'Saldo awal sesuai neraca saldo',evidence_reference:'OPENING-TRIAL-BALANCE',debit_total:1000,credit_total:1000,created_by:'USER-ACCOUNTANT',posted_by:'USER-ACCOUNTANT',posted_at:'2026-01-01T02:00:00Z'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines,subledger_parties:subledgerParties,bk_rekening:bkMasters,subledger_reconciliations:subledgerReconciliations,subledger_reconciliation_lines:subledgerReconciliationLines})[name]||[],
+ getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01',journal_id:'OPEN',reason:'Saldo awal sesuai neraca saldo',evidence_reference:'OPENING-TRIAL-BALANCE',debit_total:2000,credit_total:2000,created_by:'USER-ACCOUNTANT',posted_by:'USER-ACCOUNTANT',posted_at:'2026-01-01T02:00:00Z'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines,subledger_parties:subledgerParties,bk_rekening:bkMasters,subledger_reconciliations:subledgerReconciliations,subledger_reconciliation_lines:subledgerReconciliationLines})[name]||[],
  getAccountingTransactions:async()=>legacy,calculateInventoryPositionFromRows:inventoryPositionHelper,buildSubledgerReconciliationSnapshot:subledgerSnapshotHelper,accountingSnapshotFingerprint:vm.runInNewContext('('+extractFunction('accountingSnapshotFingerprint')+')')};
 const calc=vm.runInNewContext('('+source+')',ctx);
 (async()=>{
@@ -77,8 +78,8 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.income_statement.operating_expenses,200);assert.equal(result.income_statement.gross_profit,600);
  assert.equal(result.income_statement.net_profit,400);
  assert.equal(result.cash_flow.inflow,1000);assert.equal(result.cash_flow.outflow,200);assert.equal(result.cash_flow.net,800);
- assert.equal(result.trial_balance.total_debit,2400);assert.equal(result.trial_balance.total_credit,2400);assert.equal(result.trial_balance.balanced,true);
- assert.equal(result.balance_sheet.assets,1400);assert.equal(result.balance_sheet.total_liabilities_equity,1400);assert.equal(result.balance_sheet.balanced,true);
+ assert.equal(result.trial_balance.total_debit,3000,'trial balance includes posted asset and P&L debit balances');assert.equal(result.trial_balance.total_credit,3000,'trial balance includes posted liability/equity and revenue credit balances');assert.equal(result.trial_balance.balanced,true);
+ assert.equal(result.balance_sheet.assets,2400,'balance sheet includes opening cash and item-level inventory net of HPP');assert.equal(result.balance_sheet.total_liabilities_equity,2400);assert.equal(result.balance_sheet.balanced,true);
  assert.equal(result.readiness.ready,true);
  assert.ok(result.readiness.report_snapshot_fingerprint);
  const stableFingerprint=result.readiness.report_snapshot_fingerprint;
@@ -89,6 +90,11 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.readiness.inventory_hpp_backed,true);
  assert.equal(result.readiness.inventory_count_verified,true);
  assert.equal(result.readiness.inventory_count_matches_ledger,true);
+ assert.equal(result.readiness.inventory_value_matches_control,true);
+ const openingInventoryLine=lines.find(line=>line.id==='L11');openingInventoryLine.debit=900;
+ const inventoryControlMismatch=await calc('2026-01-02','2026-01-31');
+ assert.equal(inventoryControlMismatch.readiness.inventory_value_matches_control,false,'item-level stock value must reconcile to account 1105');
+ openingInventoryLine.debit=1000;
  assert.equal(result.readiness.subledger_reconciliation_verified,true);
  assert.equal(result.readiness.subledger_reconciliation_matches_ledger,true);
  inventoryCountLines[0].physical_quantity=2;
@@ -149,7 +155,7 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  const pnlRows=builder(result,'labarugi').rows;
  assert.equal(pnlRows.find(x=>x.label==='Laba Bersih').value,400);
  const balanceRows=builder(result,'neraca').rows;
- assert.equal(balanceRows.find(x=>x.label==='Total Aset').value,1400);
+ assert.equal(balanceRows.find(x=>x.label==='Total Aset').value,2400,'rendered balance sheet must include opening cash and reconciled inventory');
  const cashRows=builder(result,'arus').rows;
  assert.equal(cashRows.find(x=>x.label==='Kenaikan / (Penurunan) Kas').value,800);
  const explanationRows=builder(result,'penjelasan').rows;

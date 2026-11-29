@@ -20,4 +20,9 @@ assert.match(html,/evidence_reference:evidence,status:'draft'/,'opening balance 
 assert.match(html,/const postingActor=requireAppRole\(\['admin','accountant'\]\)/,'journal posting must require an authenticated operator');
 assert.match(html,/openingBalanceVersionCandidate\.debit_total===openingBalanceVersionCandidate\.credit_total/,'opening balance readiness must require balanced source version');
 assert.ok(!html.includes('balanceDifferenceAccount'),'no synthetic balancing account may be injected');
+assert.ok(html.includes("movement_type:'opening_in'"),'opening balance must carry per-SKU opening inventory movements');
+assert.ok(html.includes('inventory_movement_records:inventoryOpeningMovements'),'opening stock movements must be created with the opening journal');
+assert.ok(html.includes('openingInventoryMovements.forEach'),'posting must promote every opening stock movement atomically');
+assert.ok(html.includes('inventoryLedgerTotals.value===inventoryControlBalance'),'item-level stock value must equal general-ledger account 1105');
+assert.ok(html.includes('Jurnal inventory/saldo pembukaan tidak boleh dibalik'),'opening inventory cannot be reversed without an inventory-aware correction');
 console.log('Opening balance/report approval tests: evidence-bound opening versions, authenticated posting and stale-report fingerprint controls passed.');

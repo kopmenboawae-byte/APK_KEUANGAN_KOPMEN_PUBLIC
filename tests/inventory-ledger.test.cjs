@@ -22,6 +22,12 @@ assert.equal(position.quantity,15,'draft movements must not affect stock');
 assert.equal(position.value,3000,'weighted-average inventory value must reconcile');
 assert.equal(position.average_cost,200);
 assert.equal(position.last_date,'2026-01-03');
+const openingPosition=calculate([{id:'OPEN-1',item_id:'OPEN-ITEM',tanggal:'2026-01-01',movement_type:'opening_in',qty_in:4,qty_out:0,unit_cost:50,total_cost:200,status:'posted'}],'OPEN-ITEM','2026-01-31');
+assert.equal(openingPosition.quantity,4,'opening stock movements must initialize item quantities');
+assert.equal(openingPosition.value,200,'opening stock must carry item-level historical value');
+assert.ok(html.includes('inventory_opening_movement_ids'),'opening balance versions must preserve linked per-SKU movement IDs');
+assert.ok(html.includes('openingInventoryTotal'),'opening balance UI must show total per-SKU valuation');
+assert.ok(html.includes('Detail opening inventory tidak sama dengan debit akun 1105.'),'opening stock must tie exactly to control account 1105');
 const adjustmentRows=[
  {id:'AI',item_id:'I2',tanggal:'2026-02-01',movement_type:'adjustment_in',qty_in:1,qty_out:0,unit_cost:200,total_cost:200,status:'posted',posted_at:'2026-02-01T01:00:00Z'},
  {id:'AO',item_id:'I2',tanggal:'2026-02-02',movement_type:'adjustment_out',qty_in:0,qty_out:1,unit_cost:200,total_cost:200,status:'posted',posted_at:'2026-02-02T01:00:00Z'}
@@ -40,10 +46,10 @@ assert.throws(()=>calculate([...rows,{id:'BAD',item_id:'I1',tanggal:'2026-01-05'
 assert.throws(()=>calculate([...rows,{id:'BAD-COST',item_id:'I1',tanggal:'2026-01-05',movement_type:'sale_out',qty_in:0,qty_out:1,total_cost:1,status:'posted'}],'I1','2026-01-31'),/tidak konsisten/);
 assert.throws(()=>calculate([...rows,{id:'BAD-TYPE',item_id:'I1',tanggal:'2026-01-05',movement_type:'adjustment',qty_in:1,qty_out:0,total_cost:10,status:'posted'}],'I1','2026-01-31'),/belum didukung/);
 assert.ok(html.includes("if(all.some(row=>String(row.item_id)===String(itemId)&&row.status==='draft'))"),'one open movement draft per item must prevent competing stock reservations');
-assert.ok(html.includes("if(original.source_type==='inventory')throw new Error"),'generic journal reversal must not desynchronize inventory subledger');
+assert.ok(html.includes("if(['inventory','opening_balance'].includes(original.source_type))throw new Error"),'generic journal reversal must reject inventory and opening-balance journals to protect the stock subledger');
 assert.ok(html.includes("status:'posted',posted_at:now"),'posting must promote linked inventory movement');
 assert.ok(html.includes("status:'void',voided_at:now"),'voiding a journal draft must void its linked inventory movement');
-assert.ok(html.includes("if(detail.source_type==='inventory')stores.push('inventory_movements')"),'inventory movement and journal posting must share one IndexedDB transaction');
+assert.ok(html.includes("if(['inventory','opening_balance'].includes(detail.source_type))stores.push('inventory_movements')"),'inventory and opening-balance journals must include linked stock movements in the same IndexedDB transaction');
 assert.ok(html.includes("const postingActor=requireAppRole(['admin','accountant'])"),'journal posting must require an authorized operator');
 assert.ok(html.includes("createIndex('source_key','source_key',{unique:true})"),'inventory source key must be unique for idempotency');
 console.log('Inventory ledger tests: moving-average costing, as-of balances, draft exclusion, negative-stock prevention and source-linked posting safeguards passed.');
