@@ -2810,7 +2810,7 @@
       for(const row of movements){
         const qtyIn=Number(row.qty_in)||0,qtyOut=Number(row.qty_out)||0,cost=Number(row.total_cost)||0;
         if(!accountingIsValidDate(row.tanggal)||!Number.isSafeInteger(qtyIn)||!Number.isSafeInteger(qtyOut)||qtyIn<0||qtyOut<0||(qtyIn>0&&qtyOut>0)||!Number.isSafeInteger(cost)||cost<0)throw new Error('Mutasi inventory posted tidak valid: '+row.id);
-        if(row.movement_type==='purchase_in'||row.movement_type==='adjustment_in'){
+        if(row.movement_type==='purchase_in'||row.movement_type==='adjustment_in'||row.movement_type==='opening_in'){
           if(qtyIn<=0||qtyOut!==0||cost<=0||!Number.isSafeInteger(Number(row.unit_cost))||Number(row.unit_cost)<=0||cost!==qtyIn*Number(row.unit_cost))throw new Error('Mutasi masuk inventory tidak valid: '+row.id);
           quantity+=qtyIn;value+=cost;
         }else if(row.movement_type==='sale_out'||row.movement_type==='adjustment_out'){
@@ -2839,7 +2839,7 @@
       if(status)status.textContent='Barang aktif: '+active.length+' · Mutasi tercatat: '+movements.length+' · Metode biaya: rata-rata bergerak · Jurnal tetap draft sampai diposting.';
       const body=document.getElementById('inventoryMovementBody');
       const rows=selected?movements.filter(row=>String(row.item_id)===String(selected)).sort((a,b)=>String(b.tanggal).localeCompare(String(a.tanggal))||String(b.created_at).localeCompare(String(a.created_at))):[];
-      if(body)body.innerHTML=rows.map(row=>'<tr><td>'+accountingEscapeHtml(row.tanggal)+'</td><td>'+accountingEscapeHtml(({purchase_in:'Pembelian masuk',sale_out:'Penjualan / HPP',adjustment_in:'Penyesuaian masuk',adjustment_out:'Penyesuaian keluar'})[row.movement_type]||row.movement_type)+'</td><td class="text-right">'+(row.qty_in||0)+'</td><td class="text-right">'+(row.qty_out||0)+'</td><td class="text-right">'+formatRp(row.total_cost||0)+'</td><td>'+accountingEscapeHtml(row.status)+'</td><td>'+accountingEscapeHtml(row.journal_id||'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">Belum ada mutasi untuk barang ini.</td></tr>';
+      if(body)body.innerHTML=rows.map(row=>'<tr><td>'+accountingEscapeHtml(row.tanggal)+'</td><td>'+accountingEscapeHtml(({purchase_in:'Pembelian masuk',sale_out:'Penjualan / HPP',adjustment_in:'Penyesuaian masuk',adjustment_out:'Penyesuaian keluar',opening_in:'Saldo awal'} )[row.movement_type]||row.movement_type)+'</td><td class="text-right">'+(row.qty_in||0)+'</td><td class="text-right">'+(row.qty_out||0)+'</td><td class="text-right">'+formatRp(row.total_cost||0)+'</td><td>'+accountingEscapeHtml(row.status)+'</td><td>'+accountingEscapeHtml(row.journal_id||'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">Belum ada mutasi untuk barang ini.</td></tr>';
       const summary=document.getElementById('inventoryItemSummary');
       if(summary&&selected){const item=active.find(row=>String(row.id)===String(selected));try{const position=await getInventoryPosition(selected,todayStr());summary.textContent=(item?item.sku+' — '+item.name+' · ':'')+'Saldo posted '+position.quantity+' '+(item?item.unit:'')+' · Nilai '+formatRp(position.value)+' · Rata-rata '+formatRp(Math.round(position.average_cost))+' / unit · per '+formatTgl(todayStr());}catch(error){summary.textContent='Kartu stok tidak konsisten: '+error.message;}}
       else if(summary)summary.textContent='Pilih barang untuk melihat saldo dan mutasinya.';
@@ -3361,6 +3361,18 @@
           if(bkRecord.amount>outstanding.ledger_balance)throw new Error('Saldo uang muka BK saat posting tidak cukup. Saldo tersedia '+formatRp(outstanding.ledger_balance)+'.');
         }
       }
+      let openingInventoryMovements=[];
+      if(detail.source_type==='opening_balance'&&detail.source_id){
+        const allMovements=await getAll('inventory_movements');
+        openingInventoryMovements=allMovements.filter(row=>String(row.journal_id)===String(id));
+        const openingDebit=detail.lines.filter(line=>String(line.account_code)==='1105').reduce((n,line)=>n+Number(line.debit||0)-Number(line.credit||0),0);
+        const openingValue=openingInventoryMovements.reduce((n,row)=>n+Number(row.total_cost||0),0);
+        if(openingDebit<0||openingValue!==openingDebit)throw new Error('Detail opening inventory tidak sama dengan debit akun 1105.');
+        for(const movement of openingInventoryMovements){
+          if(movement.status!=='draft'||movement.movement_type!=='opening_in'||movement.source_type!=='opening_balance'||String(movement.source_id)!==String(detail.source_id)||movement.qty_in<=0||movement.total_cost!==movement.qty_in*movement.unit_cost||!movement.evidence_reference)throw new Error('Mutasi saldo awal per SKU tidak valid.');
+          if(allMovements.some(row=>String(row.item_id)===String(movement.item_id)&&String(row.id)!==String(movement.id)&&['posted','draft'].includes(row.status)))throw new Error('SKU '+movement.item_id+' sudah memiliki mutasi lain; opening stock tidak dapat ditambahkan.');
+        }
+      }
       if(detail.source_type==='inventory'&&detail.source_id){
         const movement=(await getAll('inventory_movements')).find(row=>String(row.id)===String(detail.source_id));
         if(!movement||movement.status!=='draft'||String(movement.journal_id)!==String(id))throw new Error('Mutasi inventory draft tidak ditemukan atau tidak tertaut ke jurnal ini.');
@@ -3377,7 +3389,7 @@
         let tx;
         try{
           const stores=['journal_entries','journal_lines','opening_balance_versions','bk_accountability'];
-          if(detail.source_type==='inventory')stores.push('inventory_movements');
+          if(['inventory','opening_balance'].includes(detail.source_type))stores.push('inventory_movements');
           if(db.objectStoreNames.contains('audit_log'))stores.push('audit_log');
           tx=db.transaction(stores,'readwrite');
           const headerStore=tx.objectStore('journal_entries'),lineStore=tx.objectStore('journal_lines');
@@ -3398,6 +3410,10 @@
               if(current.source_type==='bk_accountability'&&current.source_id){
                 const bkStore=tx.objectStore('bk_accountability'),bkReq=bkStore.get(current.source_id);
                 bkReq.onsuccess=()=>{if(bkReq.result)bkStore.put({...bkReq.result,status:'posted',posted_at:now,journal_id:id,posted_by:postingActor.id});};
+              }
+              if(current.source_type==='opening_balance'&&current.source_id){
+                const inventoryStore=tx.objectStore('inventory_movements');
+                openingInventoryMovements.forEach(movement=>{const inventoryReq=inventoryStore.get(movement.id);inventoryReq.onsuccess=()=>{const row=inventoryReq.result;if(!row||row.status!=='draft'||String(row.journal_id)!==String(id)){try{tx.abort();}catch(_){}return;}inventoryStore.put({...row,status:'posted',posted_at:now,posted_by:postingActor.id});};});
               }
               if(current.source_type==='inventory'&&current.source_id){
                 const inventoryStore=tx.objectStore('inventory_movements'),inventoryReq=inventoryStore.get(current.source_id);
@@ -3431,7 +3447,7 @@
     async function reversePostedJournal(id,reason) {
       const actor=requireAppRole(['admin','accountant']);
       const original=await getJournalEntryDetails(id);if(!original||original.status!=='posted')throw new Error('Hanya jurnal posted yang dapat dibalik.');
-      if(original.source_type==='inventory')throw new Error('Jurnal inventory tidak boleh dibalik melalui pembalikan umum. Buat mutasi koreksi persediaan yang tertaut agar kartu stok dan HPP tetap konsisten.');
+      if(['inventory','opening_balance'].includes(original.source_type))throw new Error('Jurnal inventory/saldo pembukaan tidak boleh dibalik melalui pembalikan umum. Buat versi pembukaan atau mutasi koreksi persediaan yang tertaut agar kartu stok dan HPP tetap konsisten.');
       const bkNetReduction=new Map();
       original.lines.filter(line=>line.account_code==='1106'&&line.bk_rekening_id).forEach(line=>{
         const holder=String(line.bk_rekening_id);
@@ -8479,6 +8495,10 @@ async function loadLegacySourceIntoManualJournal(){
               if (current.source_type === 'bk_accountability' && current.source_id) {
                 const bk=tx.objectStore('bk_accountability'),br=bk.get(current.source_id);
                 br.onsuccess=()=>{if(br.result)bk.put({...br.result,status:'void',voided_at:now,voided_by:voidActor.id,void_reason:reason.trim()});};
+              }
+              if (current.source_type === 'opening_balance' && current.source_id) {
+                const inventory=tx.objectStore('inventory_movements'),allReq=inventory.getAll();
+                allReq.onsuccess=()=>{(allReq.result||[]).filter(row=>String(row.journal_id)===String(id)&&row.status==='draft').forEach(row=>inventory.put({...row,status:'void',voided_at:now,voided_by:voidActor.id,void_reason:reason.trim()}));};
               }
               if (current.source_type === 'inventory' && current.source_id) {
                 const inventory=tx.objectStore('inventory_movements'),ir=inventory.get(current.source_id);
