@@ -3253,14 +3253,15 @@
       const openingVersion=payload.opening_balance_version||null;
       const bkRecord=payload.bk_accountability_record||null;
       const inventoryMovement=payload.inventory_movement_record?{...payload.inventory_movement_record,journal_id:id}:null;
+      const inventoryMovements=(Array.isArray(payload.inventory_movement_records)?payload.inventory_movement_records:(inventoryMovement?[inventoryMovement]:[])).map(row=>({...row,journal_id:id}));
       await new Promise((resolve,reject)=>{
         let tx;
         try{
           const stores=['journal_entries','journal_lines'];
           if(openingVersion)stores.push('opening_balance_versions');
           if(bkRecord)stores.push('bk_accountability');
-          if(inventoryMovement)stores.push('inventory_movements');
-          if((openingVersion||bkRecord||inventoryMovement)&&db.objectStoreNames.contains('audit_log'))stores.push('audit_log');
+          if(inventoryMovements.length)stores.push('inventory_movements');
+          if((openingVersion||bkRecord||inventoryMovements.length)&&db.objectStoreNames.contains('audit_log'))stores.push('audit_log');
           tx=db.transaction(stores,'readwrite');
           tx.objectStore('journal_entries').add(header);
           lines.forEach(line=>tx.objectStore('journal_lines').add(line));
@@ -3272,10 +3273,10 @@
             tx.objectStore('bk_accountability').add(bkRecord);
             if(stores.includes('audit_log'))tx.objectStore('audit_log').add({waktu:now,aksi:'BUAT_DRAFT_SUBLEDGER_BK',target_id:bkRecord.id,keterangan:bkRecord.description||bkRecord.kind});
           }
-          if(inventoryMovement){
-            tx.objectStore('inventory_movements').add(inventoryMovement);
-            if(stores.includes('audit_log'))tx.objectStore('audit_log').add({waktu:now,aksi:'INVENTORY_MOVEMENT_DRAFT_CREATED',target_id:inventoryMovement.id,keterangan:inventoryMovement.movement_type+' · '+inventoryMovement.evidence_reference+' · jurnal '+id});
-          }
+          inventoryMovements.forEach(movement=>{
+            tx.objectStore('inventory_movements').add(movement);
+            if(stores.includes('audit_log'))tx.objectStore('audit_log').add({waktu:now,aksi:'INVENTORY_MOVEMENT_DRAFT_CREATED',target_id:movement.id,keterangan:movement.movement_type+' · '+movement.evidence_reference+' · jurnal '+id});
+          });
           tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Penyimpanan draft jurnal gagal'));tx.onabort=()=>reject(tx.error||new Error('Penyimpanan draft jurnal dibatalkan'));
         }catch(e){if(tx){try{tx.abort();}catch(_){}}reject(e);}
       });
