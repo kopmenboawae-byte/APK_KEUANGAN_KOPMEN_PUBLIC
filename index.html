@@ -4507,14 +4507,15 @@
       const inventoryCount=verifiedInventoryCounts[0]||null;
       const countLines=inventoryCount?inventoryCountLines.filter(line=>String(line.count_id)===String(inventoryCount.id)):[];
       const activeInventoryItems=inventoryItems.filter(item=>item.active!==false);
-      let inventoryCountMatchesLedger=!!inventoryCount&&activeInventoryItems.length>0&&countLines.length===activeInventoryItems.length;
+      const countReviewer=inventoryCount?userById.get(String(inventoryCount.reviewed_by||'')):null;
+      let inventoryCountMatchesLedger=!!inventoryCount&&!!inventoryCount.reviewed_at&&!!String(inventoryCount.evidence_reference||'').trim()&&!!countReviewer&&countReviewer.active!==false&&['admin','reviewer'].includes(countReviewer.role)&&inventoryCount.reviewer===countReviewer.username&&inventoryCount.reviewer_role===countReviewer.role&&activeInventoryItems.length>0&&countLines.length===activeInventoryItems.length;
       if(inventoryCountMatchesLedger){
         const countLineByItem=new Map(countLines.map(line=>[String(line.item_id),line]));
         inventoryCountMatchesLedger=activeInventoryItems.every(item=>{
           const line=countLineByItem.get(String(item.id));if(!line||line.status!=='verified'||Number(line.physical_quantity)!==Number(line.system_quantity)||Number(line.variance_qty)!==0)return false;
           const current=calculateInventoryPositionFromRows(inventoryMovements,item.id,end);
           return current.quantity===line.system_quantity&&current.value===line.system_value&&current.movement_count===line.movement_count;
-        })&&Number(inventoryCount.ledger_total_value)===countLines.reduce((n,line)=>n+Number(line.system_value||0),0);
+        })&&Number(inventoryCount.ledger_total_value)===countLines.reduce((n,line)=>n+Number(line.system_value||0),0)&&Number(inventoryCount.ledger_total_quantity)===countLines.reduce((n,line)=>n+Number(line.system_quantity||0),0);
       }
       const inventorySignoffEvidence=inventoryCountMatchesLedger&&hasSignoffEvidence('LEDGER_INVENTORY_RECONCILED','as_of',inventoryCount.id,inventoryCount.reviewed_by);
       const subledgerSignoffEvidence=hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of');
