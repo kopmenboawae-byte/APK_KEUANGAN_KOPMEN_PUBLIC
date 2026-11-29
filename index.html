@@ -1658,7 +1658,8 @@
           </div>
           <div class="card-title">Baris debit dan kredit</div>
           <div id="journalLinesEditor"></div>
-          <div class="form-group" style="margin-top:10px;"><label>Alasan jurnal pembukaan (isi hanya jika membuat saldo awal)</label><textarea id="openingJournalReason" class="form-control" rows="2" maxlength="240" placeholder="Dasar rekonsiliasi dan dokumen pendukung"></textarea></div>
+          <div class="form-group" style="margin-top:10px;"><label>Alasan jurnal pembukaan *</label><textarea id="openingJournalReason" class="form-control" rows="2" maxlength="240" placeholder="Dasar rekonsiliasi dan dokumen pendukung"></textarea></div>
+          <div class="form-group" style="margin-top:8px;"><label>Referensi bukti saldo awal *</label><input id="openingJournalEvidence" class="form-control" maxlength="160" placeholder="Nomor neraca saldo, berita acara, atau dokumen saldo awal" /></div>
           <div class="form-group" style="margin-top:8px;"><label>Bukti/rujukan pemetaan transaksi sumber (wajib untuk migrasi manual)</label><textarea id="manualJournalSourceEvidence" class="form-control" rows="2" maxlength="500" placeholder="Nomor faktur, bukti pembayaran, kartu anggota, dokumen pemasok, atau alasan klasifikasi"></textarea></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="addManualJournalLine()">＋ Tambah Baris</button>
@@ -1993,6 +1994,17 @@
       </div>
       <div class="card" style="border-left:4px solid var(--primary);"><strong style="font-size:.86rem;">Cara menggunakan laporan</strong><ol style="padding-left:18px;margin:6px 0 0;font-size:.8rem;color:var(--muted);"><li>Tentukan tanggal Dari dan Sampai.</li><li>Pilih jenis laporan: Neraca, Laba Rugi, Arus Kas, atau Penjelasan.</li><li>Tekan Tampilkan Laporan untuk memperbarui hasil sesuai periode.</li></ol><p style="font-size:.78rem;color:var(--muted);margin:7px 0 0;">Periksa peringatan pada laporan. HPP yang memakai snapshot Stok Opname berstatus Belum Diverifikasi tetap merupakan angka referensi sementara, bukan hasil stok fisik yang telah disahkan.</p></div>
       <div id="ledgerReportReadiness" style="margin:10px 0;"></div>
+<div class="card" id="ledgerReportApproval" style="margin:10px 0;">
+<div class="card-title">Persetujuan Akhir Laporan Ledger</div>
+<p style="font-size:.76rem;color:var(--muted);">Hanya reviewer atau administrator yang dapat menyetujui periode yang telah lulus saldo pembuka, cakupan transaksi historis, neraca saldo, neraca, opname inventory, dan rekonsiliasi subledger. Persetujuan diikat ke snapshot data; perubahan jurnal atau master setelah persetujuan akan membatalkan kecocokan snapshot.</p>
+<div class="grid-2">
+<div class="form-group"><label>Password reviewer *</label><input id="ledgerReportReviewerPassword" type="password" class="form-control" maxlength="128" autocomplete="current-password" /></div>
+<div class="form-group"><label>Referensi bukti persetujuan *</label><input id="ledgerReportApprovalEvidence" class="form-control" maxlength="160" placeholder="Nomor berita acara / laporan yang disetujui" /></div>
+</div>
+<button class="btn btn-primary btn-sm" type="button" onclick="approveLedgerReport()">Setujui Periode Laporan</button>
+<div id="ledgerReportApprovalStatus" role="status" style="font-size:.76rem;color:var(--muted);margin-top:8px;">Persetujuan belum diberikan.</div>
+</div>
+
       <div class="tabs">
         <div class="tab active" data-lap="neraca" onclick="switchLap('neraca')">Neraca</div>
         <div class="tab" data-lap="labarugi" onclick="switchLap('labarugi')">Laba Rugi</div>
@@ -2508,7 +2520,7 @@
     // ===================== CONFIG & CONSTANTS =====================
     const DB_NAME = 'LUDJU_REPORT_DB';
     const DB_VERSION = 18; // v18: snapshot rekonsiliasi subledger
-    const APP_VERSION = '1.10.19-Pro';
+    const APP_VERSION = '1.10.20-Pro';
     const FS_HANDLE_ID = 'fs_backup_dir';
 
     /**
@@ -3151,6 +3163,43 @@
         await renderLedgerReportReadiness((document.getElementById('lapFrom')||{}).value,(document.getElementById('lapTo')||{}).value);
         toast(snapshot.ready?'Rekonsiliasi subledger disahkan oleh reviewer.':'Rekonsiliasi menemukan baris tanpa pihak terverifikasi atau pemegang BK. Perbaiki data dan buat snapshot ulang.',snapshot.ready?'success':'error');
       }catch(error){toast('Verifikasi subledger ditolak: '+error.message,'error');}
+    }
+
+
+    // Fingerprint for stale-approval detection only; not a cryptographic signature.
+    function accountingSnapshotFingerprint(value) {
+      const source=typeof value==='string'?value:JSON.stringify(value);
+      let first=2166136261,second=2246822519;
+      for(let i=0;i<source.length;i++){const code=source.charCodeAt(i);first=Math.imul(first^code,16777619)>>>0;second=Math.imul(second^code,3266489917)>>>0;}
+      return first.toString(16).padStart(8,'0')+second.toString(16).padStart(8,'0')+'-'+source.length;
+    }
+
+    async function approveLedgerReport() {
+      try{
+        const from=(document.getElementById('lapFrom')||{}).value||'',to=(document.getElementById('lapTo')||{}).value||'';
+        const password=(document.getElementById('ledgerReportReviewerPassword')||{}).value||'';
+        const evidence=((document.getElementById('ledgerReportApprovalEvidence')||{}).value||'').trim();
+        if(!accountingIsValidDate(from)||!accountingIsValidDate(to)||from>to)throw new Error('Rentang laporan belum valid.');
+        if(!evidence)throw new Error('Referensi bukti persetujuan wajib diisi.');
+        const reviewer=await verifyCurrentAppUserPassword(password,['admin','reviewer']);
+        const result=await calcLedgerFinancials(from,to),r=result.readiness;
+        const prerequisites=r.opening_balance_posted&&r.legacy_source_count>0&&r.legacy_posted_count===r.legacy_source_count&&
+          result.trial_balance.balanced&&result.balance_sheet.balanced&&r.inventory_reconciled&&r.subledger_reconciled&&result.posted_journal_count>0;
+        if(!prerequisites)throw new Error('Periode belum memenuhi seluruh prasyarat akuntansi. Selesaikan saldo pembuka, transaksi historis, neraca saldo, neraca, inventory dan subledger sebelum persetujuan. '+r.reasons.filter(reason=>!reason.includes('persetujuan laporan')&&!reason.includes('sign-off laporan')).join(' '));
+        const now=new Date().toISOString(),targetId='REPORT-'+from+'-'+to+'-'+accountingId('APPROVAL');
+        const history={target_type:'ledger_report',target_id:targetId,changed_at:now,action:'LEDGER_REPORTS_APPROVED',
+          period_from:from,period_to:to,evidence_reference:evidence,snapshot_fingerprint:r.report_snapshot_fingerprint,
+          reviewer_user_id:reviewer.id,reviewer:reviewer.username,reviewer_role:reviewer.role};
+        settings.ledgerReportsApproved=true;settings.id='app';
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['change_history','settings','audit_log'],'readwrite');
+          tx.objectStore('change_history').add(history);tx.objectStore('settings').put(settings);
+          tx.objectStore('audit_log').add({waktu:now,aksi:'LEDGER_REPORTS_APPROVED',target_id:targetId,keterangan:from+' s.d. '+to+' · '+evidence+' · reviewer '+reviewer.username});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Persetujuan laporan gagal'));tx.onabort=()=>reject(tx.error||new Error('Persetujuan laporan dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        const passEl=document.getElementById('ledgerReportReviewerPassword');if(passEl)passEl.value='';
+        const status=document.getElementById('ledgerReportApprovalStatus');if(status)status.textContent='Persetujuan tersimpan untuk '+from+' s.d. '+to+' oleh '+reviewer.username+'. Perubahan data ledger dapat membatalkan fingerprint persetujuan.';
+        await renderLedgerReportReadiness(from,to);toast('Persetujuan laporan tersimpan dan terikat pada snapshot ledger.','success');
+      }catch(error){toast('Persetujuan laporan ditolak: '+error.message,'error');}
     }
 
     function accountingId(prefix) { const token=(window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2,12)); return prefix+'-'+token; }
