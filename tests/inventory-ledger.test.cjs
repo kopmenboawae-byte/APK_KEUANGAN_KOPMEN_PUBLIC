@@ -32,5 +32,6 @@ assert.ok(html.includes("if(original.source_type==='inventory')throw new Error")
 assert.ok(html.includes("status:'posted',posted_at:now"),'posting must promote linked inventory movement');
 assert.ok(html.includes("status:'void',voided_at:now"),'voiding a journal draft must void its linked inventory movement');
 assert.ok(html.includes("if(detail.source_type==='inventory')stores.push('inventory_movements')"),'inventory movement and journal posting must share one IndexedDB transaction');
+assert.ok(html.includes("if(detail.source_type==='inventory')requireAppRole(['admin','accountant'])"),'inventory journals must require an authorized operator to post');
 assert.ok(html.includes("createIndex('source_key','source_key',{unique:true})"),'inventory source key must be unique for idempotency');
 console.log('Inventory ledger tests: moving-average costing, as-of balances, draft exclusion, negative-stock prevention and source-linked posting safeguards passed.');
