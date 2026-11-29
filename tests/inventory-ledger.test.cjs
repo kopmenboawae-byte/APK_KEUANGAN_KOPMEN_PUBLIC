@@ -46,7 +46,7 @@ assert.throws(()=>calculate([...rows,{id:'BAD',item_id:'I1',tanggal:'2026-01-05'
 assert.throws(()=>calculate([...rows,{id:'BAD-COST',item_id:'I1',tanggal:'2026-01-05',movement_type:'sale_out',qty_in:0,qty_out:1,total_cost:1,status:'posted'}],'I1','2026-01-31'),/tidak konsisten/);
 assert.throws(()=>calculate([...rows,{id:'BAD-TYPE',item_id:'I1',tanggal:'2026-01-05',movement_type:'adjustment',qty_in:1,qty_out:0,total_cost:10,status:'posted'}],'I1','2026-01-31'),/belum didukung/);
 assert.ok(html.includes("if(all.some(row=>String(row.item_id)===String(itemId)&&row.status==='draft'))"),'one open movement draft per item must prevent competing stock reservations');
-assert.ok(html.includes("if(original.source_type==='inventory')throw new Error"),'generic journal reversal must not desynchronize inventory subledger');
+assert.ok(html.includes("if(['inventory','opening_balance'].includes(original.source_type))throw new Error"),'generic journal reversal must reject inventory and opening-balance journals to protect the stock subledger');
 assert.ok(html.includes("status:'posted',posted_at:now"),'posting must promote linked inventory movement');
 assert.ok(html.includes("status:'void',voided_at:now"),'voiding a journal draft must void its linked inventory movement');
 assert.ok(html.includes("if(detail.source_type==='inventory')stores.push('inventory_movements')"),'inventory movement and journal posting must share one IndexedDB transaction');
