@@ -1769,7 +1769,7 @@
 <form id="inventoryMovementForm" onsubmit="saveInventoryMovementDraft(event)">
 <div class="form-group"><label>Barang *</label><select id="inventoryMovementItem" class="form-control" required onchange="updateInventoryMovementPreview()"><option value="">Pilih barang</option></select></div>
 <div class="form-group"><label>Tanggal mutasi *</label><input id="inventoryMovementDate" type="date" class="form-control" required /></div>
-<div class="form-group"><label>Jenis mutasi *</label><select id="inventoryMovementType" class="form-control" required onchange="updateInventoryMovementFields()"><option value="purchase_in">Pembelian masuk</option><option value="sale_out">Barang terjual / HPP</option></select></div>
+<div class="form-group"><label>Jenis mutasi *</label><select id="inventoryMovementType" class="form-control" required onchange="updateInventoryMovementFields()"><option value="purchase_in">Pembelian masuk</option><option value="sale_out">Barang terjual / HPP</option><option value="adjustment_in">Penyesuaian stok masuk</option><option value="adjustment_out">Penyesuaian stok keluar</option></select></div>
 <div class="form-group"><label>Jumlah *</label><input id="inventoryMovementQty" type="number" min="1" step="1" class="form-control" required oninput="updateInventoryMovementPreview()" /></div>
 <div class="form-group" id="inventoryUnitCostField"><label>Harga per unit pembelian (Rp) *</label><input id="inventoryMovementUnitCost" type="number" min="1" step="1" class="form-control" oninput="updateInventoryMovementPreview()" /></div>
 <div class="form-group" id="inventoryPaymentField"><label>Pembayaran pembelian *</label><select id="inventoryPaymentMode" class="form-control" onchange="updateInventoryMovementFields()"><option value="cash">Tunai / Kas</option><option value="payable">Hutang pemasok</option></select></div>
@@ -2748,10 +2748,10 @@
       for(const row of movements){
         const qtyIn=Number(row.qty_in)||0,qtyOut=Number(row.qty_out)||0,cost=Number(row.total_cost)||0;
         if(!accountingIsValidDate(row.tanggal)||!Number.isSafeInteger(qtyIn)||!Number.isSafeInteger(qtyOut)||qtyIn<0||qtyOut<0||(qtyIn>0&&qtyOut>0)||!Number.isSafeInteger(cost)||cost<0)throw new Error('Mutasi inventory posted tidak valid: '+row.id);
-        if(row.movement_type==='purchase_in'){
-          if(qtyIn<=0||qtyOut!==0||cost<=0||!Number.isSafeInteger(Number(row.unit_cost))||Number(row.unit_cost)<=0||cost!==qtyIn*Number(row.unit_cost))throw new Error('Mutasi pembelian inventory tidak valid: '+row.id);
+        if(row.movement_type==='purchase_in'||row.movement_type==='adjustment_in'){
+          if(qtyIn<=0||qtyOut!==0||cost<=0||!Number.isSafeInteger(Number(row.unit_cost))||Number(row.unit_cost)<=0||cost!==qtyIn*Number(row.unit_cost))throw new Error('Mutasi masuk inventory tidak valid: '+row.id);
           quantity+=qtyIn;value+=cost;
-        }else if(row.movement_type==='sale_out'){
+        }else if(row.movement_type==='sale_out'||row.movement_type==='adjustment_out'){
           if(qtyOut<=0||qtyIn!==0||quantity<qtyOut||cost<=0)throw new Error('Mutasi keluar inventory melebihi stok atau tidak valid: '+row.id);
           const expectedCost=Math.round((value/quantity)*qtyOut);
           if(Math.abs(expectedCost-cost)>1)throw new Error('HPP mutasi tidak konsisten dengan rata-rata bergerak: '+row.id);
@@ -2777,7 +2777,7 @@
       if(status)status.textContent='Barang aktif: '+active.length+' · Mutasi tercatat: '+movements.length+' · Metode biaya: rata-rata bergerak · Jurnal tetap draft sampai diposting.';
       const body=document.getElementById('inventoryMovementBody');
       const rows=selected?movements.filter(row=>String(row.item_id)===String(selected)).sort((a,b)=>String(b.tanggal).localeCompare(String(a.tanggal))||String(b.created_at).localeCompare(String(a.created_at))):[];
-      if(body)body.innerHTML=rows.map(row=>'<tr><td>'+accountingEscapeHtml(row.tanggal)+'</td><td>'+accountingEscapeHtml(row.movement_type==='purchase_in'?'Pembelian masuk':'Penjualan / HPP')+'</td><td class="text-right">'+(row.qty_in||0)+'</td><td class="text-right">'+(row.qty_out||0)+'</td><td class="text-right">'+formatRp(row.total_cost||0)+'</td><td>'+accountingEscapeHtml(row.status)+'</td><td>'+accountingEscapeHtml(row.journal_id||'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">Belum ada mutasi untuk barang ini.</td></tr>';
+      if(body)body.innerHTML=rows.map(row=>'<tr><td>'+accountingEscapeHtml(row.tanggal)+'</td><td>'+accountingEscapeHtml(({purchase_in:'Pembelian masuk',sale_out:'Penjualan / HPP',adjustment_in:'Penyesuaian masuk',adjustment_out:'Penyesuaian keluar'})[row.movement_type]||row.movement_type)+'</td><td class="text-right">'+(row.qty_in||0)+'</td><td class="text-right">'+(row.qty_out||0)+'</td><td class="text-right">'+formatRp(row.total_cost||0)+'</td><td>'+accountingEscapeHtml(row.status)+'</td><td>'+accountingEscapeHtml(row.journal_id||'—')+'</td></tr>').join('')||'<tr><td colspan="7" class="empty">Belum ada mutasi untuk barang ini.</td></tr>';
       const summary=document.getElementById('inventoryItemSummary');
       if(summary&&selected){const item=active.find(row=>String(row.id)===String(selected));try{const position=await getInventoryPosition(selected,todayStr());summary.textContent=(item?item.sku+' — '+item.name+' · ':'')+'Saldo posted '+position.quantity+' '+(item?item.unit:'')+' · Nilai '+formatRp(position.value)+' · Rata-rata '+formatRp(Math.round(position.average_cost))+' / unit · per '+formatTgl(todayStr());}catch(error){summary.textContent='Kartu stok tidak konsisten: '+error.message;}}
       else if(summary)summary.textContent='Pilih barang untuk melihat saldo dan mutasinya.';
@@ -2798,8 +2798,10 @@
       }catch(error){toast('Master barang ditolak: '+error.message,'error');}
     }
     function updateInventoryMovementFields() {
-      const type=(document.getElementById('inventoryMovementType')||{}).value||'purchase_in',purchase=type==='purchase_in';
-      ['inventoryUnitCostField','inventoryPaymentField'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=purchase?'block':'none';});
+      const type=(document.getElementById('inventoryMovementType')||{}).value||'purchase_in',purchase=type==='purchase_in',inbound=purchase||type==='adjustment_in';
+      const unitCostField=document.getElementById('inventoryUnitCostField'),paymentField=document.getElementById('inventoryPaymentField');
+      if(unitCostField)unitCostField.style.display=inbound?'block':'none';
+      if(paymentField)paymentField.style.display=purchase?'block':'none';
       const supplierField=document.getElementById('inventorySupplierField'),mode=(document.getElementById('inventoryPaymentMode')||{}).value||'cash';
       if(supplierField)supplierField.style.display=purchase&&mode==='payable'?'block':'none';updateInventoryMovementPreview();
     }
@@ -2809,8 +2811,8 @@
       const type=(document.getElementById('inventoryMovementType')||{}).value||'purchase_in';
       if(!itemId||!Number.isSafeInteger(qty)||qty<=0){host.textContent='Pilih barang dan jumlah unit yang valid.';return;}
       try{const position=await getInventoryPosition(itemId,(document.getElementById('inventoryMovementDate')||{}).value||todayStr());
-        if(type==='sale_out'){if(qty>position.quantity)throw new Error('Stok tersedia hanya '+position.quantity+'.');host.textContent='Stok sebelum: '+position.quantity+' · Rata-rata: '+formatRp(Math.round(position.average_cost))+' / unit · Estimasi HPP: '+formatRp(Math.round(position.average_cost*qty))+'.';}
-        else{const cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);host.textContent='Stok sebelum: '+position.quantity+' · Nilai sebelum: '+formatRp(position.value)+' · Nilai pembelian: '+formatRp(qty*cost)+'.';}
+        if(type==='sale_out'||type==='adjustment_out'){if(qty>position.quantity)throw new Error('Stok tersedia hanya '+position.quantity+'.');host.textContent='Stok sebelum: '+position.quantity+' · Rata-rata: '+formatRp(Math.round(position.average_cost))+' / unit · Nilai mutasi keluar: '+formatRp(Math.round(position.average_cost*qty))+'.';}
+        else{const cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);host.textContent='Stok sebelum: '+position.quantity+' · Nilai sebelum: '+formatRp(position.value)+' · Nilai mutasi masuk: '+formatRp(qty*cost)+'.';}
       }catch(error){host.textContent='Tidak dapat menghitung mutasi: '+error.message;}
     }
     async function saveInventoryMovementDraft(event) {
@@ -2822,16 +2824,16 @@
         const items=await getAll('inventory_items'),item=items.find(row=>String(row.id)===String(itemId)&&row.active!==false);
         if(!item)throw new Error('Pilih barang aktif.');
         if(!accountingIsValidDate(tanggal)||!Number.isSafeInteger(quantity)||quantity<=0||!evidence)throw new Error('Tanggal, jumlah unit bulat positif, dan referensi bukti wajib valid.');
-        if(!['purchase_in','sale_out'].includes(movementType))throw new Error('Jenis mutasi tidak didukung.');
+        if(!['purchase_in','sale_out','adjustment_in','adjustment_out'].includes(movementType))throw new Error('Jenis mutasi tidak didukung.');
         const all=await getAll('inventory_movements');
         if(all.some(row=>String(row.item_id)===String(itemId)&&row.status==='draft'))throw new Error('Masih ada draft mutasi untuk barang ini. Posting atau batalkan dahulu.');
         const position=calculateInventoryPositionFromRows(all,itemId,tanggal);
         const latestPostedDate=all.filter(row=>String(row.item_id)===String(itemId)&&row.status==='posted').reduce((latest,row)=>String(row.tanggal)>latest?String(row.tanggal):latest,'');
         if(latestPostedDate&&tanggal<latestPostedDate)throw new Error('Mutasi backdate ditolak. Masukkan urutan tanggal historis dari yang paling awal.');
         let qty_in=0,qty_out=0,unit_cost=0,total_cost=0,lines=[];
-        if(movementType==='purchase_in'){
+        if(movementType==='purchase_in'||movementType==='adjustment_in'){
           unit_cost=Number((document.getElementById('inventoryMovementUnitCost')||{}).value||0);
-          if(!Number.isSafeInteger(unit_cost)||unit_cost<=0)throw new Error('Harga per unit pembelian wajib rupiah bulat positif.');
+          if(!Number.isSafeInteger(unit_cost)||unit_cost<=0)throw new Error('Harga per unit mutasi masuk wajib rupiah bulat positif.');
           qty_in=quantity;total_cost=quantity*unit_cost;if(!Number.isSafeInteger(total_cost)||!Number.isSafeInteger(position.value+total_cost))throw new Error('Nilai pembelian melampaui angka aman.');
           const mode=(document.getElementById('inventoryPaymentMode')||{}).value||'cash';
           if(mode==='payable'){
@@ -2839,17 +2841,17 @@
             if(!supplier)throw new Error('Pembelian kredit wajib memilih pemasok yang sudah diverifikasi.');
             lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'2101',debit:0,credit:total_cost,party_id:supplier.id,memo:'Hutang pembelian '+item.sku}];
           }else lines=[{account_code:'1105',debit:total_cost,credit:0,memo:'Persediaan masuk '+item.sku},{account_code:'1101',debit:0,credit:total_cost,memo:'Pembayaran pembelian '+item.sku}];
-        }else{
+        }else if(movementType==='sale_out'||movementType==='adjustment_out'){
           if(quantity>position.quantity)throw new Error('Stok tidak cukup. Tersedia '+position.quantity+' '+item.unit+'.');
           qty_out=quantity;unit_cost=position.average_cost;total_cost=Math.round(unit_cost*quantity);
-          if(!Number.isSafeInteger(total_cost)||total_cost<=0)throw new Error('HPP hasil rata-rata bergerak tidak valid.');
-          lines=[{account_code:'5101',debit:total_cost,credit:0,memo:'HPP penjualan '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}];
+          if(!Number.isSafeInteger(total_cost)||total_cost<=0)throw new Error('Biaya mutasi keluar hasil rata-rata bergerak tidak valid.');
+          lines=movementType==='sale_out'?[{account_code:'5101',debit:total_cost,credit:0,memo:'HPP penjualan '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}]:[{account_code:'6198',debit:total_cost,credit:0,memo:'Selisih persediaan keluar '+item.sku},{account_code:'1105',debit:0,credit:total_cost,memo:'Pengurangan persediaan '+item.sku}];
         }
         const now=new Date().toISOString(),id=accountingId('INV-MOV'),movement={id,item_id:item.id,tanggal,movement_type:movementType,qty_in,qty_out,unit_cost,total_cost,
           qty_before:position.quantity,value_before:position.value,qty_after:position.quantity+qty_in-qty_out,value_after:position.value+(movementType==='purchase_in'?total_cost:-total_cost),
           status:'draft',evidence_reference:evidence,external_reference:evidence,source_type:'inventory',source_id:id,source_key:'INV-MOVE:'+id,created_at:now,created_by:actor.id};
         if(movement.qty_after<0||movement.value_after<0)throw new Error('Mutasi menghasilkan saldo persediaan negatif.');
-        const draft=await createJournalDraft({tanggal,description:(movementType==='purchase_in'?'Pembelian persediaan ':'HPP penjualan ')+item.name,source_type:'inventory',source_id:id,source_key:movement.source_key,notes:'Mutasi '+movementType+' · '+evidence,lines,inventory_movement_record:movement});
+        const draft=await createJournalDraft({tanggal,description:({purchase_in:'Pembelian persediaan ',sale_out:'HPP penjualan ',adjustment_in:'Penyesuaian persediaan masuk ',adjustment_out:'Penyesuaian persediaan keluar '})[movementType]+item.name,source_type:'inventory',source_id:id,source_key:movement.source_key,notes:'Mutasi '+movementType+' · '+evidence,lines,inventory_movement_record:movement});
         if(draft.duplicate)throw new Error('Draft jurnal untuk mutasi ini sudah ada.');
         const qtyEl=document.getElementById('inventoryMovementQty');if(qtyEl)qtyEl.value='';
         const evidenceEl=document.getElementById('inventoryMovementEvidence');if(evidenceEl)evidenceEl.value='';
@@ -2969,8 +2971,8 @@
         if(later)throw new Error('Posting mutasi backdate ditolak; koreksi harus mengikuti urutan tanggal inventory.');
         const position=await getInventoryPosition(movement.item_id,movement.tanggal);
         if(position.quantity!==movement.qty_before||position.value!==movement.value_before)throw new Error('Posisi stok berubah sejak draft dibuat. Batalkan dan buat ulang draft mutasi.');
-        if(movement.movement_type==='sale_out'&&(position.quantity<movement.qty_out||Math.abs(Math.round(position.average_cost*movement.qty_out)-movement.total_cost)>1))throw new Error('HPP mutasi tidak lagi sesuai dengan rata-rata bergerak.');
-        if(movement.movement_type==='purchase_in'&&(movement.qty_in<=0||movement.total_cost!==movement.qty_in*movement.unit_cost))throw new Error('Nilai mutasi pembelian tidak konsisten.');
+        if(['sale_out','adjustment_out'].includes(movement.movement_type)&&(position.quantity<movement.qty_out||Math.abs(Math.round(position.average_cost*movement.qty_out)-movement.total_cost)>1))throw new Error('Biaya mutasi keluar tidak lagi sesuai dengan rata-rata bergerak.');
+        if(['purchase_in','adjustment_in'].includes(movement.movement_type)&&(movement.qty_in<=0||movement.total_cost!==movement.qty_in*movement.unit_cost))throw new Error('Nilai mutasi masuk tidak konsisten.');
       }
       const now=new Date().toISOString();
       await new Promise((resolve,reject)=>{
