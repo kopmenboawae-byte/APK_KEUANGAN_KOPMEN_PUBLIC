@@ -4789,7 +4789,10 @@
       const countLines=inventoryCount?inventoryCountLines.filter(line=>String(line.count_id)===String(inventoryCount.id)):[];
       const activeInventoryItems=inventoryItems.filter(item=>item.active!==false);
       const countReviewer=inventoryCount?userById.get(String(inventoryCount.reviewed_by||'')):null;
-      let inventoryCountMatchesLedger=!!inventoryCount&&!!inventoryCount.reviewed_at&&!!String(inventoryCount.evidence_reference||'').trim()&&!!countReviewer&&countReviewer.active!==false&&['admin','reviewer'].includes(countReviewer.role)&&inventoryCount.reviewer===countReviewer.username&&inventoryCount.reviewer_role===countReviewer.role&&activeInventoryItems.length>0&&countLines.length===activeInventoryItems.length;
+      const inventoryLedgerTotals=activeInventoryItems.reduce((total,item)=>{const position=calculateInventoryPositionFromRows(inventoryMovements,item.id,end);total.quantity+=position.quantity;total.value+=position.value;total.movement_count+=position.movement_count;return total;},{quantity:0,value:0,movement_count:0});
+      const inventoryControlBalance=postedLines.filter(line=>String(line.account_code)==='1105').reduce((n,line)=>n+Number(line.debit||0)-Number(line.credit||0),0);
+      const inventoryValueMatchesControl=activeInventoryItems.length>0&&inventoryLedgerTotals.value===inventoryControlBalance;
+      let inventoryCountMatchesLedger=!!inventoryCount&&!!inventoryCount.reviewed_at&&!!String(inventoryCount.evidence_reference||'').trim()&&!!countReviewer&&countReviewer.active!==false&&['admin','reviewer'].includes(countReviewer.role)&&inventoryCount.reviewer===countReviewer.username&&inventoryCount.reviewer_role===countReviewer.role&&activeInventoryItems.length>0&&countLines.length===activeInventoryItems.length&&inventoryValueMatchesControl;
       if(inventoryCountMatchesLedger){
         const countLineByItem=new Map(countLines.map(line=>[String(line.item_id),line]));
         inventoryCountMatchesLedger=activeInventoryItems.every(item=>{
@@ -4825,6 +4828,7 @@
       if(!trialBalanced)reasons.push('Neraca saldo ledger belum seimbang.');
       if(!balanceBalanced)reasons.push('Persamaan neraca ledger belum seimbang.');
       if(!inventoryHppBacked)reasons.push('HPP belum seluruhnya berasal dari jurnal inventory posted yang terlacak.'); 
+      if(!inventoryValueMatchesControl)reasons.push('Nilai kartu persediaan per SKU tidak sama dengan saldo akun kontrol 1105.');
       if(!inventoryCount)reasons.push(latestInventoryCount&&latestInventoryCount.status==='variance'?'Sesi opname terbaru pada tanggal laporan menemukan selisih yang belum diselesaikan.':'Belum ada opname fisik per barang yang diverifikasi pada tanggal laporan.');
       else if(!inventoryCountMatchesLedger)reasons.push('Hasil opname fisik tidak lagi cocok dengan snapshot inventory ledger pada tanggal laporan.');
       else if(settings.ledgerInventoryReconciled!==true)reasons.push('Rekonsiliasi persediaan dan HPP belum disahkan.');
@@ -4843,7 +4847,7 @@
         income_statement:periodPnl,balance_sheet:{assets,liabilities,equity,current_result:ytdPnl.net_profit,total_liabilities_equity:liabilities+equity+ytdPnl.net_profit,difference:balanceDifference,balanced:balanceBalanced},
         cash_flow:{inflow:cashInflow,outflow:cashOutflow,net:cashInflow-cashOutflow},
         readiness:{ready,opening_balance_posted:openingBalancePosted,legacy_source_count:legacy.length,legacy_posted_count:legacyPostedCount,
-          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,subledger_reconciliation_verified:!!subledgerReconciliation,subledger_reconciliation_matches_ledger:subledgerCountMatchesLedger,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null,report_signoff:reportSignoff,report_snapshot_fingerprint:reportSnapshotFingerprint,reasons}
+          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_value_matches_control:inventoryValueMatchesControl,inventory_ledger_value:inventoryLedgerTotals.value,inventory_control_balance:inventoryControlBalance,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,subledger_reconciliation_verified:!!subledgerReconciliation,subledger_reconciliation_matches_ledger:subledgerCountMatchesLedger,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null,report_signoff:reportSignoff,report_snapshot_fingerprint:reportSnapshotFingerprint,reasons}
       };
     }
 
