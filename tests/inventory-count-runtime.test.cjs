@@ -38,7 +38,7 @@ async function run(){
   calculateInventoryPositionFromRows:null,
   getAll:async store=>allRaw(db,store),
   requireAppRole:roles=>({id:'U-OP',username:'operator',role:'accountant'}),
-  verifyCurrentAppUserPassword:async(password,roles)=>{assert.equal(password,'reviewer-pass');assert.deepEqual(roles,['admin','reviewer']);return{id:'U-REV',username:'reviewer1',role:'reviewer'};},
+  verifyCurrentAppUserPassword:async(password,roles)=>{assert.equal(password,'reviewer-pass');assert.equal(roles.join(','),'admin,reviewer');return{id:'U-REV',username:'reviewer1',role:'reviewer'};},
   formatRp:v=>'Rp '+Number(v||0),accountingEscapeHtml:v=>String(v??''),
   toast:(message,type)=>messages.push({message,type}),renderLedgerReportReadiness:async()=>{},
   document:{
