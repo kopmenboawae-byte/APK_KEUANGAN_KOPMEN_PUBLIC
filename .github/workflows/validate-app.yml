@@ -84,5 +84,8 @@ jobs:
       - name: Test individual reviewer identity controls
         run: node tests/reviewer-identity.test.cjs
 
+      - name: Test inventory ledger costing and controls
+        run: node tests/inventory-ledger.test.cjs
+
       - name: Test posted-ledger report preview
         run: node tests/ledger-report-preview.test.cjs
