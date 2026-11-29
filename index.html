@@ -3543,12 +3543,17 @@
       if(versions.some(version=>version.status==='draft'))throw new Error('Masih ada draft saldo pembuka. Selesaikan atau batalkan sebelum membuat versi baru.');
       const previous=versions.filter(v=>v.status!=='superseded').sort((a,b)=>String(b.effective_date).localeCompare(String(a.effective_date)))[0]||null;
       const id=accountingId('OPEN'),journalId=accountingId('JRN'),now=new Date().toISOString();
+      const inventoryDebit=checked.lines.filter(line=>String(line.account_code)==='1105').reduce((n,line)=>n+Number(line.debit||0)-Number(line.credit||0),0);
+      const inventoryOpeningMovements=(Array.isArray(payload.inventory_opening_movements)?payload.inventory_opening_movements:[]).map(movement=>({...movement,source_type:'opening_balance',source_id:id,source_key:'OPENING-INVENTORY:'+id+':'+movement.item_id}));
+      const inventoryOpeningTotal=inventoryOpeningMovements.reduce((n,movement)=>n+Number(movement.total_cost||0),0);
+      if(inventoryDebit<0||inventoryOpeningTotal!==inventoryDebit)throw new Error('Detail saldo awal per SKU harus sama persis dengan saldo debit akun 1105.');
+      if(inventoryOpeningMovements.some(movement=>movement.movement_type!=='opening_in'||movement.status!=='draft'||!movement.evidence_reference||movement.total_cost!==movement.qty_in*movement.unit_cost))throw new Error('Data mutasi opening inventory tidak valid.');
       const record={id,effective_date:date,reason,evidence_reference:evidence,status:'draft',previous_version_id:previous?previous.id:null,
         balances:payload.balances||null,changed_fields:checked.lines.map(line=>line.account_code+(line.bk_rekening_id?':'+line.bk_rekening_id:'')),journal_id:journalId,debit_total:checked.debit_total,credit_total:checked.credit_total,
-        created_at:now,created_by:actor.id,created_by_username:actor.username,created_by_role:actor.role};
+        inventory_opening_movement_ids:inventoryOpeningMovements.map(movement=>movement.id),created_at:now,created_by:actor.id,created_by_username:actor.username,created_by_role:actor.role};
       const journal=await createJournalDraft({journal_id:journalId,tanggal:date,description:'Jurnal pembukaan saldo awal',
         source_type:'opening_balance',source_id:id,source_key:'OPENING:'+id,notes:reason+' · Bukti: '+evidence,lines:payload.lines,
-        opening_balance_version:record});
+        opening_balance_version:record,inventory_movement_records:inventoryOpeningMovements});
       return{...record,journal_id:journal.id};
     }
 
