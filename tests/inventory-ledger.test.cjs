@@ -49,7 +49,7 @@ assert.ok(html.includes("if(all.some(row=>String(row.item_id)===String(itemId)&&
 assert.ok(html.includes("if(['inventory','opening_balance'].includes(original.source_type))throw new Error"),'generic journal reversal must reject inventory and opening-balance journals to protect the stock subledger');
 assert.ok(html.includes("status:'posted',posted_at:now"),'posting must promote linked inventory movement');
 assert.ok(html.includes("status:'void',voided_at:now"),'voiding a journal draft must void its linked inventory movement');
-assert.ok(html.includes("if(detail.source_type==='inventory')stores.push('inventory_movements')"),'inventory movement and journal posting must share one IndexedDB transaction');
+assert.ok(html.includes("if(['inventory','opening_balance'].includes(detail.source_type))stores.push('inventory_movements')"),'inventory and opening-balance journals must include linked stock movements in the same IndexedDB transaction');
 assert.ok(html.includes("const postingActor=requireAppRole(['admin','accountant'])"),'journal posting must require an authorized operator');
 assert.ok(html.includes("createIndex('source_key','source_key',{unique:true})"),'inventory source key must be unique for idempotency');
 console.log('Inventory ledger tests: moving-average costing, as-of balances, draft exclusion, negative-stock prevention and source-linked posting safeguards passed.');
