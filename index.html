@@ -8477,6 +8477,7 @@ async function loadLegacySourceIntoManualJournal(){
         toast('Jurnal berhasil diposting', 'success');
         await loadAccountingWorkbench();
         await loadInventoryLedger();
+        await loadInventoryOpeningBalances();
         await loadBkMasterTable();
       } catch (e) { toast('Posting ditolak: ' + e.message, 'error'); }
     }
@@ -8518,7 +8519,7 @@ async function loadLegacySourceIntoManualJournal(){
             tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Pembatalan draft gagal'));tx.onabort=()=>reject(tx.error||new Error('Draft tidak dapat dibatalkan'));
           } catch(e){if(tx){try{tx.abort();}catch(_){}}reject(e);}
         });
-        markDataChanged();toast('Draft jurnal dibatalkan', 'success');await loadAccountingWorkbench();await loadInventoryLedger();await loadOpeningBalanceHistory();await loadBkMasterTable();
+        markDataChanged();toast('Draft jurnal dibatalkan', 'success');await loadAccountingWorkbench();await loadInventoryLedger();await loadInventoryOpeningBalances();await loadOpeningBalanceHistory();await loadBkMasterTable();
       } catch(e){toast('Pembatalan draft gagal: '+e.message,'error');}
     }
 
