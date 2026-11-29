@@ -44,15 +44,23 @@ const inventoryMovements=[
 const inventoryItems=[{id:'ITEM-1',sku:'SKU-1',name:'Barang Uji',unit:'pcs',active:true}];
 const inventoryCounts=[{id:'COUNT-1',as_of_date:'2026-01-31',status:'verified',reviewed_by:'USER-REVIEWER',reviewer:'accounting-reviewer',reviewer_role:'reviewer',reviewed_at:'2026-02-01T08:00:00Z',evidence_reference:'INV-COUNT-FINAL',ledger_total_value:600,ledger_total_quantity:3}];
 const inventoryCountLines=[{id:'COUNT-1::ITEM-1',count_id:'COUNT-1',item_id:'ITEM-1',system_quantity:3,system_value:600,movement_count:2,physical_quantity:3,variance_qty:0,status:'verified'}];
+const subledgerParties=[];
+const bkMasters=[];
+const subledgerSnapshotHelperStart=html.indexOf('function buildSubledgerReconciliationSnapshot('),subledgerSnapshotHelperEnd=html.indexOf('function accountingId(',subledgerSnapshotHelperStart);
+assert.ok(subledgerSnapshotHelperStart>=0&&subledgerSnapshotHelperEnd>subledgerSnapshotHelperStart,'subledger snapshot helper missing');
+const subledgerSnapshotHelper=vm.runInNewContext('('+html.slice(subledgerSnapshotHelperStart,subledgerSnapshotHelperEnd).trim()+')');
+const emptySubledgerSnapshot=subledgerSnapshotHelper([],subledgerParties,bkMasters,'2026-01-31');
+const subledgerReconciliations=[{id:'SUBREC-1',as_of_date:'2026-01-31',status:'verified',snapshot_json:JSON.stringify(emptySubledgerSnapshot),snapshot_ready:true,reviewed_by:'USER-REVIEWER',reviewer:'accounting-reviewer',reviewer_role:'reviewer',reviewed_at:'2026-02-01T08:15:00Z',evidence_reference:'SUBLEDGER-FINAL'}];
+const subledgerReconciliationLines=[];
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
- getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines})[name]||[],
- getAccountingTransactions:async()=>legacy,calculateInventoryPositionFromRows:inventoryPositionHelper};
+ getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines,subledger_parties:subledgerParties,bk_rekening:bkMasters,subledger_reconciliations:subledgerReconciliations,subledger_reconciliation_lines:subledgerReconciliationLines})[name]||[],
+ getAccountingTransactions:async()=>legacy,calculateInventoryPositionFromRows:inventoryPositionHelper,buildSubledgerReconciliationSnapshot:subledgerSnapshotHelper};
 const calc=vm.runInNewContext('('+source+')',ctx);
 (async()=>{
  signoffs=[
  {action:'LEDGER_INVENTORY_RECONCILED',target_id:'COUNT-1',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:00:00Z'},
- {action:'LEDGER_SUBLEDGER_RECONCILED',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
+ {action:'LEDGER_SUBLEDGER_RECONCILED',target_id:'SUBREC-1',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
  {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'}
  ];
  const result=await calc('2026-01-02','2026-01-31');
@@ -67,6 +75,8 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.readiness.inventory_hpp_backed,true);
  assert.equal(result.readiness.inventory_count_verified,true);
  assert.equal(result.readiness.inventory_count_matches_ledger,true);
+ assert.equal(result.readiness.subledger_reconciliation_verified,true);
+ assert.equal(result.readiness.subledger_reconciliation_matches_ledger,true);
  inventoryCountLines[0].physical_quantity=2;
  const physicalVariance=await calc('2026-01-02','2026-01-31');
  assert.equal(physicalVariance.readiness.inventory_count_matches_ledger,false,'physical count variance must block inventory readiness');
@@ -75,6 +85,11 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  const staleCount=await calc('2026-01-02','2026-01-31');
  assert.equal(staleCount.readiness.inventory_count_matches_ledger,false,'new ledger movements must invalidate an old count snapshot');
  inventoryMovements.pop();
+ lines.push({id:'SUB-UNASSIGNED',journal_id:'J-SUB',account_code:'1104',debit:100,credit:0,status:'posted',tanggal:'2026-01-31'});
+ lines.push({id:'SUB-CASH',journal_id:'J-SUB',account_code:'1101',debit:0,credit:100,status:'posted',tanggal:'2026-01-31'});
+ const unassignedSubledger=await calc('2026-01-02','2026-01-31');
+ assert.equal(unassignedSubledger.readiness.subledger_reconciliation_matches_ledger,false,'unassigned receivable lines must invalidate subledger reconciliation');
+ lines.splice(-2,2);
 
  // Individual reviewer identity must resolve to an active authorized account.
  signoffUsers[0].active=true;
