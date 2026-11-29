@@ -1779,7 +1779,28 @@
 <button class="btn btn-primary btn-sm" type="submit">Buat Draft Mutasi & Jurnal</button></form></div></div>
 <div class="card-title" style="margin-top:16px;">Kartu stok per barang</div>
 <div id="inventoryItemSummary" style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">Pilih barang.</div>
-<div class="table-wrap" style="max-height:260px;"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th class="text-right">Masuk</th><th class="text-right">Keluar</th><th class="text-right">Biaya / Nilai</th><th>Status</th><th>Jurnal</th></tr></thead><tbody id="inventoryMovementBody"></tbody></table></div></div>
+<div class="table-wrap" style="max-height:260px;"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th class="text-right">Masuk</th><th class="text-right">Keluar</th><th class="text-right">Biaya / Nilai</th><th>Status</th><th>Jurnal</th></tr></thead><tbody id="inventoryMovementBody"></tbody></table></div>
+<div class="card-title" style="margin-top:18px;">Opname Fisik & Rekonsiliasi Persediaan</div>
+<p style="font-size:.76rem;color:var(--muted);">Buat sesi opname pada tanggal cut-off, masukkan kuantitas fisik setiap SKU, lalu reviewer terautentikasi memverifikasi hasil. Selisih tidak otomatis dijurnal; buat mutasi penyesuaian dengan bukti dan lakukan opname ulang. Persetujuan hanya tercatat jika seluruh kuantitas cocok dengan ledger pada tanggal tersebut.</p>
+<form id="inventoryCountStartForm" onsubmit="startInventoryCount(event)">
+<div class="grid-2">
+<div class="form-group"><label>Tanggal cut-off opname *</label><input id="inventoryCountDate" type="date" class="form-control" required /></div>
+<div class="form-group"><label>Referensi lembar opname / bukti awal *</label><input id="inventoryCountEvidence" class="form-control" maxlength="160" required placeholder="Nomor berita acara / lembar hitung" /></div>
+</div>
+<button class="btn btn-outline btn-sm" type="submit">Buat Sesi Opname</button>
+</form>
+<div class="form-group" style="margin-top:10px;"><label>Pilih sesi opname</label><select id="inventoryCountSelect" class="form-control" onchange="loadInventoryCountReview()"><option value="">Belum ada sesi</option></select></div>
+<div id="inventoryCountStatus" role="status" style="font-size:.78rem;color:var(--muted);margin:8px 0;">Belum ada sesi opname.</div>
+<div id="inventoryCountReviewPanel" style="display:none;">
+<div class="table-wrap" style="max-height:320px;"><table><thead><tr><th>SKU / Barang</th><th class="text-right">Qty Ledger</th><th class="text-right">Qty Fisik *</th><th class="text-right">Biaya Rata-rata</th><th class="text-right">Selisih</th></tr></thead><tbody id="inventoryCountLinesBody"></tbody></table></div>
+<button class="btn btn-outline btn-sm" type="button" onclick="saveInventoryCountLines()">Simpan Hasil Hitung</button>
+<div class="grid-2" style="margin-top:10px;">
+<div class="form-group"><label>Password reviewer (konfirmasi) *</label><input id="inventoryCountReviewerPassword" type="password" class="form-control" maxlength="128" autocomplete="current-password" /></div>
+<div class="form-group"><label>Referensi bukti final *</label><input id="inventoryCountVerificationEvidence" class="form-control" maxlength="160" placeholder="Berita acara ditandatangani / lampiran" /></div>
+</div>
+<button class="btn btn-primary btn-sm" type="button" onclick="verifyInventoryCount()">Verifikasi Opname & Rekonsiliasi</button>
+</div>
+</div>
 <section class="card" id="tutupJurnalSection">
       <p style="font-size:.78rem;color:var(--warning);">Catatan: indikator kas pada tutup jurnal ini masih dihitung dari transaksi legacy. Bon Kas baru yang dicatat melalui subledger dan jurnal belum otomatis masuk indikator ini. Gunakan sebagai checklist kas sementara, bukan saldo kas resmi.</p>
 
