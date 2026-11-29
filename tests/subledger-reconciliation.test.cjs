@@ -12,9 +12,7 @@ function open(name){return new Promise((resolve,reject)=>{const r=indexedDB.open
 function putRaw(db,store,value){return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readwrite');tx.objectStore(store).put(value);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}
 function allRaw(db,store){return new Promise((resolve,reject)=>{const tx=db.transaction(store),r=tx.objectStore(store).getAll();r.onsuccess=()=>resolve(r.result||[]);r.onerror=()=>reject(r.error);});}
 async function run(){
- const helperStart=html.indexOf('function buildSubledgerReconciliationSnapshot('),helperEnd=html.indexOf('function accountingId(',helperStart);
- assert.ok(helperStart>=0&&helperEnd>helperStart);
- const build=vm.runInNewContext('('+html.slice(helperStart,helperEnd).trim()+')');
+ const build=vm.runInNewContext('('+extract('buildSubledgerReconciliationSnapshot')+')');
  const parties=[{id:'M1',type:'member',code:'MEMBER:001',display_code:'001',name:'Anggota Satu',verification_status:'verified'},{id:'S1',type:'supplier',code:'SUPPLIER:ABC',name:'Pemasok ABC',verification_status:'verified'}];
  const bk=[{id:'BK1',nba:'13.208',nama:'Pemegang BK'}];
  const source=[
