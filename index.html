@@ -1660,7 +1660,12 @@
           <div id="journalLinesEditor"></div>
           <div class="form-group" style="margin-top:10px;"><label>Alasan jurnal pembukaan *</label><textarea id="openingJournalReason" class="form-control" rows="2" maxlength="240" placeholder="Dasar rekonsiliasi dan dokumen pendukung"></textarea></div>
           <div class="form-group" style="margin-top:8px;"><label>Referensi bukti saldo awal *</label><input id="openingJournalEvidence" class="form-control" maxlength="160" placeholder="Nomor neraca saldo, berita acara, atau dokumen saldo awal" /></div>
-          <div class="form-group" style="margin-top:8px;"><label>Bukti/rujukan pemetaan transaksi sumber (wajib untuk migrasi manual)</label><textarea id="manualJournalSourceEvidence" class="form-control" rows="2" maxlength="500" placeholder="Nomor faktur, bukti pembayaran, kartu anggota, dokumen pemasok, atau alasan klasifikasi"></textarea></div>
+          <div class="form-group" style="margin-top:10px;">
+<label>Detail kuantitas dan nilai saldo awal persediaan per SKU</label>
+<p style="font-size:.72rem;color:var(--muted);">Isi hanya jika jurnal pembukaan memuat debit akun 1105. Total nilai detail SKU wajib sama persis dengan debit bersih akun 1105. Sistem tidak akan membagi saldo agregat secara otomatis.</p>
+<div class="table-wrap" style="max-height:240px;"><table><thead><tr><th>SKU / Barang</th><th class="text-right">Qty Awal</th><th class="text-right">Nilai per Unit (Rp)</th><th class="text-right">Total (Rp)</th></tr></thead><tbody id="openingInventoryLinesBody"><tr><td colspan="4" class="empty">Memuat master barang…</td></tr></tbody></table></div>
+</div>
+<div class="form-group" style="margin-top:8px;"><label>Bukti/rujukan pemetaan transaksi sumber (wajib untuk migrasi manual)</label><textarea id="manualJournalSourceEvidence" class="form-control" rows="2" maxlength="500" placeholder="Nomor faktur, bukti pembayaran, kartu anggota, dokumen pemasok, atau alasan klasifikasi"></textarea></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="addManualJournalLine()">＋ Tambah Baris</button>
             <button type="submit" class="btn btn-primary btn-sm">Simpan Draft Jurnal Manual</button>
