@@ -24,5 +24,8 @@ assert.ok(html.includes("movement_type:'opening_in'"),'opening balance must carr
 assert.ok(html.includes('inventory_movement_records:inventoryOpeningMovements'),'opening stock movements must be created with the opening journal');
 assert.ok(html.includes('openingInventoryMovements.forEach'),'posting must promote every opening stock movement atomically');
 assert.ok(html.includes('inventoryLedgerTotals.value===inventoryControlBalance'),'item-level stock value must equal general-ledger account 1105');
+assert.ok(html.includes('const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryValueMatchesControl&&inventoryCountMatchesLedger&&inventorySignoffEvidence;'),'inventory reconciliation must explicitly require item-level value to match account 1105');
+assert.ok(html.includes('&&balanceBalanced&&inventoryValueMatchesControl&&inventoryReconciled&&'),'ledger report readiness must fail closed when inventory control balance differs');
+assert.ok(html.includes('r.inventory_value_matches_control&&r.inventory_reconciled'),'report approval must independently require the inventory control balance match');
 assert.ok(html.includes('Jurnal inventory/saldo pembukaan tidak boleh dibalik'),'opening inventory cannot be reversed without an inventory-aware correction');
 console.log('Opening balance/report approval tests: evidence-bound opening versions, authenticated posting and stale-report fingerprint controls passed.');
