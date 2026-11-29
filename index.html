@@ -1663,7 +1663,7 @@
           <div class="form-group" style="margin-top:10px;">
 <label>Detail kuantitas dan nilai saldo awal persediaan per SKU</label>
 <p style="font-size:.72rem;color:var(--muted);">Isi hanya jika jurnal pembukaan memuat debit akun 1105. Total nilai detail SKU wajib sama persis dengan debit bersih akun 1105. Sistem tidak akan membagi saldo agregat secara otomatis.</p>
-<div class="table-wrap" style="max-height:240px;"><table><thead><tr><th>SKU / Barang</th><th class="text-right">Qty Awal</th><th class="text-right">Nilai per Unit (Rp)</th><th class="text-right">Total (Rp)</th></tr></thead><tbody id="openingInventoryLinesBody"><tr><td colspan="4" class="empty">Memuat master barang…</td></tr></tbody></table></div>
+<div class="table-wrap" style="max-height:240px;"><table><thead><tr><th>SKU / Barang</th><th class="text-right">Qty Awal</th><th class="text-right">Nilai per Unit (Rp)</th><th class="text-right">Total (Rp)</th></tr></thead><tbody id="openingInventoryLinesBody"><tr><td colspan="4" class="empty">Memuat master barang…</td></tr></tbody></table></div><div id="openingInventoryTotal" style="font-size:.76rem;color:var(--muted);margin-top:6px;">Total nilai detail saldo awal persediaan: Rp 0</div>
 </div>
 <div class="form-group" style="margin-top:8px;"><label>Bukti/rujukan pemetaan transaksi sumber (wajib untuk migrasi manual)</label><textarea id="manualJournalSourceEvidence" class="form-control" rows="2" maxlength="500" placeholder="Nomor faktur, bukti pembayaran, kartu anggota, dokumen pemasok, atau alasan klasifikasi"></textarea></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;">
@@ -2856,7 +2856,7 @@
         const now=new Date().toISOString(),record={id:accountingId('ITEM'),sku,name,unit,active:true,created_at:now,created_by:currentAppUser.id};
         await put('inventory_items',record);await put('audit_log',{waktu:now,aksi:'INVENTORY_ITEM_CREATED',target_id:record.id,keterangan:sku+' · '+name+' · '+unit});
         ['inventoryItemSku','inventoryItemName','inventoryItemUnit'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
-        await loadInventoryLedger();toast('Master barang disimpan. Saldo awal belum dibuat; masukkan mutasi sumber yang valid.','success');
+        await loadInventoryLedger();await loadInventoryOpeningBalances();toast('Master barang disimpan. Saldo awal belum dibuat; masukkan mutasi sumber yang valid.','success');
       }catch(error){toast('Master barang ditolak: '+error.message,'error');}
     }
     function updateInventoryMovementFields() {
@@ -3205,6 +3205,56 @@
         const status=document.getElementById('ledgerReportApprovalStatus');if(status)status.textContent='Persetujuan tersimpan untuk '+from+' s.d. '+to+' oleh '+reviewer.username+'. Perubahan data ledger dapat membatalkan fingerprint persetujuan.';
         await renderLedgerReportReadiness(from,to);toast('Persetujuan laporan tersimpan dan terikat pada snapshot ledger.','success');
       }catch(error){toast('Persetujuan laporan ditolak: '+error.message,'error');}
+    }
+
+
+    async function loadInventoryOpeningBalances() {
+      const body=document.getElementById('openingInventoryLinesBody');if(!body)return;
+      const [items,movements]=await Promise.all([getAll('inventory_items'),getAll('inventory_movements')]);
+      const active=items.filter(item=>item.active!==false).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+      body.innerHTML=active.map(item=>{
+        const exists=movements.some(row=>String(row.item_id)===String(item.id));
+        return '<tr><td>'+accountingEscapeHtml(item.sku+' — '+item.name)+(exists?'<br><small>Sudah memiliki mutasi inventory; saldo awal baru dikunci</small>':'')+'</td>'+
+          '<td><input type="number" min="0" step="1" class="form-control" style="min-width:78px;text-align:right;" data-opening-inventory-qty="'+accountingEscapeHtml(item.id)+'" oninput="updateOpeningInventoryTotals()" '+(exists?'disabled':'')+' /></td>'+
+          '<td><input type="number" min="0" step="1" class="form-control" style="min-width:110px;text-align:right;" data-opening-inventory-cost="'+accountingEscapeHtml(item.id)+'" oninput="updateOpeningInventoryTotals()" '+(exists?'disabled':'')+' /></td>'+
+          '<td class="text-right" id="openingInventoryValue_'+accountingEscapeHtml(item.id)+'">Rp 0</td></tr>';
+      }).join('')||'<tr><td colspan="4" class="empty">Buat master barang sebelum mengisi saldo awal per SKU.</td></tr>';
+      updateOpeningInventoryTotals();
+    }
+    function updateOpeningInventoryTotals() {
+      const qtyInputs=Array.from(document.querySelectorAll('#openingInventoryLinesBody input[data-opening-inventory-qty]'));
+      let total=0;
+      qtyInputs.forEach(input=>{
+        const id=input.getAttribute('data-opening-inventory-qty'),costInput=document.querySelector('#openingInventoryLinesBody input[data-opening-inventory-cost="'+id+'"]');
+        const qty=Number(input.value||0),cost=Number(costInput&&costInput.value||0),value=qty*cost;
+        const cell=document.getElementById('openingInventoryValue_'+id);if(cell)cell.textContent=formatRp(value);
+        if(Number.isSafeInteger(value)&&value>=0)total+=value;
+      });
+      const summary=document.getElementById('openingInventoryTotal');if(summary)summary.textContent='Total nilai detail saldo awal persediaan: '+formatRp(total);
+      return total;
+    }
+    async function collectInventoryOpeningMovements(journalLines,effectiveDate,evidence,actorId) {
+      const inputs=Array.from(document.querySelectorAll('#openingInventoryLinesBody input[data-opening-inventory-qty]'));
+      const items=(await getAll('inventory_items')).filter(item=>item.active!==false),allMovements=await getAll('inventory_movements');
+      const debit1105=journalLines.filter(line=>String(line.account_code)==='1105').reduce((n,line)=>n+Number(line.debit||0)-Number(line.credit||0),0);
+      if(debit1105<0)throw new Error('Saldo awal akun persediaan 1105 tidak boleh bersaldo kredit.');
+      const movements=[];let total=0;
+      for(const input of inputs){
+        const itemId=input.getAttribute('data-opening-inventory-qty'),costInput=document.querySelector('#openingInventoryLinesBody input[data-opening-inventory-cost="'+itemId+'"]');
+        const rawQty=String(input.value||'').trim(),rawCost=String(costInput&&costInput.value||'').trim();
+        if(!rawQty&&!rawCost)continue;
+        const quantity=Number(rawQty),unitCost=Number(rawCost);
+        if(!Number.isSafeInteger(quantity)||quantity<=0||!Number.isSafeInteger(unitCost)||unitCost<=0)throw new Error('Qty dan nilai per unit saldo awal harus diisi sebagai bilangan bulat positif untuk setiap SKU.');
+        const item=items.find(row=>String(row.id)===String(itemId));if(!item)throw new Error('SKU saldo awal tidak lagi aktif: '+itemId);
+        if(allMovements.some(row=>String(row.item_id)===String(itemId)))throw new Error('SKU '+item.sku+' sudah memiliki mutasi inventory. Saldo awal tidak boleh ditambahkan setelah mutasi lain.');
+        const value=quantity*unitCost;if(!Number.isSafeInteger(value)||!Number.isSafeInteger(total+value))throw new Error('Nilai saldo awal persediaan melampaui angka aman.');
+        total+=value;
+        movements.push({id:accountingId('INV-OPEN'),item_id:item.id,tanggal:effectiveDate,movement_type:'opening_in',qty_in:quantity,qty_out:0,unit_cost:unitCost,total_cost:value,
+          qty_before:0,value_before:0,qty_after:quantity,value_after:value,status:'draft',evidence_reference:evidence,external_reference:evidence,
+          source_type:'opening_balance',source_id:null,source_key:null,created_at:new Date().toISOString(),created_by:actorId});
+      }
+      if(total!==debit1105)throw new Error('Total detail opening inventory '+formatRp(total)+' harus sama persis dengan debit bersih akun 1105 '+formatRp(debit1105)+'. Tidak ada alokasi otomatis.');
+      return movements;
     }
 
     function accountingId(prefix) { const token=(window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2,12)); return prefix+'-'+token; }
@@ -8729,6 +8779,7 @@ async function loadLegacySourceIntoManualJournal(){
       await loadAppUsersUI();
       await loadInventoryLedger();
       const inventoryDate=document.getElementById('inventoryMovementDate');if(inventoryDate&&!inventoryDate.value)inventoryDate.value=todayStr();
+      await loadInventoryOpeningBalances();
       const countDate=document.getElementById('inventoryCountDate');if(countDate&&!countDate.value)countDate.value=todayStr();
       await loadInventoryCountReview();
       const subledgerDate=document.getElementById('subledgerReconciliationDate');if(subledgerDate&&!subledgerDate.value)subledgerDate.value=todayStr();
