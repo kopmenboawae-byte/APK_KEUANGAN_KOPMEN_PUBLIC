@@ -50,6 +50,12 @@ assert.ok(html.includes("if(['inventory','opening_balance'].includes(original.so
 assert.ok(html.includes("status:'posted',posted_at:now"),'posting must promote linked inventory movement');
 assert.ok(html.includes("status:'void',voided_at:now"),'voiding a journal draft must void its linked inventory movement');
 assert.ok(html.includes("if(['inventory','opening_balance'].includes(detail.source_type))stores.push('inventory_movements')"),'inventory and opening-balance journals must include linked stock movements in the same IndexedDB transaction');
+const actionSource=extract('journalActionHtml').replace('function journalActionHtml(','function(');
+const journalAction=vm.runInNewContext('('+actionSource+')',{accountingEscapeHtml:value=>String(value)});
+assert.match(journalAction({id:'INV-1',status:'posted',source_type:'inventory'}),/Koreksi melalui mutasi persediaan/);
+assert.doesNotMatch(journalAction({id:'INV-1',status:'posted',source_type:'inventory'}),/Balik/,'inventory journals must not expose a generic reversal button');
+assert.match(journalAction({id:'MAN-1',status:'posted',source_type:'manual_adjustment'}),/Balik/,'ordinary manual journals retain their reversal action');
+assert.ok(html.includes('id="inventoryMovementDate" type="date" class="form-control" required onchange="updateInventoryMovementPreview()"'),'changing the movement date must refresh its stock preview');
 assert.ok(html.includes("const postingActor=requireAppRole(['admin','accountant'])"),'journal posting must require an authorized operator');
 assert.ok(html.includes("createIndex('source_key','source_key',{unique:true})"),'inventory source key must be unique for idempotency');
 console.log('Inventory ledger tests: moving-average costing, as-of balances, draft exclusion, negative-stock prevention and source-linked posting safeguards passed.');

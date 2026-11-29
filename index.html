@@ -1638,12 +1638,8 @@
           <button class="btn btn-primary btn-sm" type="button" onclick="prepareLegacyTransactionLedgerDrafts()">Siapkan Draft Jurnal Historis</button>
           <div id="legacyLedgerMigrationSummary" style="margin-top:10px;font-size:.78rem;color:var(--muted);">Ringkasan migrasi belum dimuat.</div>
         </div>
-        <div class="card" style="margin:12px 0;border-left:4px solid var(--warning);">
-          <div class="card-title">Migrasi Transaksi Historis ke Ledger · Draft Saja</div>
-          <p style="font-size:.78rem;color:var(--muted);">Menyiapkan draft jurnal yang tertaut ke ID transaksi sumber. Tidak ada jurnal yang diposting. Transaksi kredit tanpa alokasi pihak, titipan, transaksi lain-lain yang belum jelas, dan BK tanpa rekening yang cocok akan ditahan. HPP tidak diambil dari laba POS.</p>
-          <button class="btn btn-primary btn-sm" type="button" onclick="prepareLegacyTransactionLedgerDrafts()">Siapkan Draft Jurnal Historis</button>
-          <div id="legacyLedgerMigrationSummary" style="margin-top:10px;font-size:.78rem;color:var(--muted);">Ringkasan migrasi belum dimuat.</div>
-        </div>
+        
+
         <div class="card" style="margin:12px 0;">
           <div class="card-title">Verifikasi Subledger Anggota & Pemasok</div>
           <p style="font-size:.78rem;color:var(--muted);">Ekstrak kandidat pihak dari rincian piutang, pembayaran bon, dan hutang barang. Kandidat tidak otomatis diverifikasi. Cocokkan kode/nama dengan master anggota atau bukti pemasok; wajib isi catatan bukti sebelum verifikasi.</p>
@@ -1774,7 +1770,7 @@
 <div><strong>Mutasi stok (draft jurnal)</strong>
 <form id="inventoryMovementForm" onsubmit="saveInventoryMovementDraft(event)">
 <div class="form-group"><label>Barang *</label><select id="inventoryMovementItem" class="form-control" required onchange="updateInventoryMovementPreview()"><option value="">Pilih barang</option></select></div>
-<div class="form-group"><label>Tanggal mutasi *</label><input id="inventoryMovementDate" type="date" class="form-control" required /></div>
+<div class="form-group"><label>Tanggal mutasi *</label><input id="inventoryMovementDate" type="date" class="form-control" required onchange="updateInventoryMovementPreview()" /></div>
 <div class="form-group"><label>Jenis mutasi *</label><select id="inventoryMovementType" class="form-control" required onchange="updateInventoryMovementFields()"><option value="purchase_in">Pembelian masuk</option><option value="sale_out">Barang terjual / HPP</option><option value="adjustment_in">Penyesuaian stok masuk</option><option value="adjustment_out">Penyesuaian stok keluar</option></select></div>
 <div class="form-group"><label>Jumlah *</label><input id="inventoryMovementQty" type="number" min="1" step="1" class="form-control" required oninput="updateInventoryMovementPreview()" /></div>
 <div class="form-group" id="inventoryUnitCostField"><label>Harga per unit pembelian (Rp) *</label><input id="inventoryMovementUnitCost" type="number" min="1" step="1" class="form-control" oninput="updateInventoryMovementPreview()" /></div>
@@ -2525,7 +2521,7 @@
     // ===================== CONFIG & CONSTANTS =====================
     const DB_NAME = 'LUDJU_REPORT_DB';
     const DB_VERSION = 18; // v18: snapshot rekonsiliasi subledger
-    const APP_VERSION = '1.10.20-Pro';
+    const APP_VERSION = '1.10.21-Pro';
     const FS_HANDLE_ID = 'fs_backup_dir';
 
     /**
@@ -8526,7 +8522,7 @@ async function loadLegacySourceIntoManualJournal(){
     function journalActionHtml(entry) {
       const id=accountingEscapeHtml(entry.id);
       if(entry.status==='draft')return '<button class="btn btn-primary btn-sm" onclick="postManualJournal(\''+id+'\')">Posting</button> <button class="btn btn-outline btn-sm" onclick="voidManualJournal(\''+id+'\')">Batal</button>';
-      if(entry.status==='posted')return '<button class="btn btn-outline btn-sm" onclick="reverseManualJournal(\''+id+'\')">Balik</button>';
+      if(entry.status==='posted'){if(['inventory','opening_balance'].includes(entry.source_type))return '<small class="text-muted">Koreksi melalui mutasi persediaan</small>';return '<button class="btn btn-outline btn-sm" onclick="reverseManualJournal(\''+id+'\')">Balik</button>';}
       return '—';
     }
 
