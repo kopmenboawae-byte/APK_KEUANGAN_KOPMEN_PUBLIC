@@ -76,6 +76,7 @@ async function run(){
  inputRows=lines.filter(x=>x.count_id===latest.id).map(line=>({value:String(line.item_id==='I-A'?4:line.system_quantity),getAttribute:name=>name==='data-count-line'?line.id:null}));
  await ctx.saveInventoryCountLines();
  counts=await allRaw(db,'inventory_counts');assert.equal(counts.find(x=>x.id===latest.id).status,'counted','newly created count session must be selected for editing');
+ elements.inventoryCountReviewerPassword.value='reviewer-pass';
  await ctx.verifyInventoryCount();
  counts=await allRaw(db,'inventory_counts');const variance=counts.find(x=>x.id===latest.id);
  assert.equal(variance.status,'variance');assert.equal(variance.variance_count,1);assert.equal(ctx.settings.ledgerInventoryReconciled,false);
