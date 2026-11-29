@@ -1,0 +1,82 @@
+name: Vendor offline browser dependencies
+
+on:
+  push:
+    branches:
+      - work/offline-browser-dependencies
+    paths:
+      - .github/workflows/vendor-offline-dependencies.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download pinned offline browser libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p vendor /tmp/html2pdf /tmp/chart
+
+          # SheetJS official distribution (pinned version, not a CDN runtime dependency).
+          curl --fail --location --silent --show-error \
+            https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js \
+            --output vendor/xlsx.full.min.js
+
+          # html2pdf.js bundles html2canvas and jsPDF for offline PDF export.
+          npm pack html2pdf.js@0.10.3 --pack-destination /tmp
+          tar -xzf /tmp/html2pdf.js-0.10.3.tgz -C /tmp/html2pdf
+          cp /tmp/html2pdf/package/dist/html2pdf.bundle.min.js vendor/html2pdf.bundle.min.js
+
+          # Chart.js UMD build is required by the standalone HTML app.
+          npm pack chart.js@4.5.1 --pack-destination /tmp
+          tar -xzf /tmp/chart.js-4.5.1.tgz -C /tmp/chart
+          cp /tmp/chart/package/dist/chart.umd.min.js vendor/chart.min.js
+
+          for file in vendor/xlsx.full.min.js vendor/html2pdf.bundle.min.js vendor/chart.min.js; do
+            test -s "$file"
+          done
+
+          cat > vendor/DEPENDENCIES.md <<'EOF'
+          # Vendored browser dependencies
+
+          These files are committed locally so the application does not require a CDN at runtime.
+
+          - SheetJS Community Edition 0.20.3 — xlsx.full.min.js — https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js
+          - html2pdf.js 0.10.3 — html2pdf.bundle.min.js — https://www.npmjs.com/package/html2pdf.js
+          - Chart.js 4.5.1 — chart.min.js (UMD build) — https://www.npmjs.com/package/chart.js
+
+          Update versions deliberately, review upstream licenses and release notes, regenerate SHA256SUMS, and run the browser/export tests before merging.
+          EOF
+
+          sha256sum vendor/xlsx.full.min.js vendor/html2pdf.bundle.min.js vendor/chart.min.js > vendor/SHA256SUMS
+
+      - name: Commit vendored assets to the feature branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor/
+          if git diff --cached --quiet; then
+            echo "Vendored assets are already current."
+            exit 0
+          fi
+          git commit -m "Vendor pinned offline browser dependencies"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
