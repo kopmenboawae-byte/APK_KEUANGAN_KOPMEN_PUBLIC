@@ -1658,7 +1658,8 @@
           </div>
           <div class="card-title">Baris debit dan kredit</div>
           <div id="journalLinesEditor"></div>
-          <div class="form-group" style="margin-top:10px;"><label>Alasan jurnal pembukaan (isi hanya jika membuat saldo awal)</label><textarea id="openingJournalReason" class="form-control" rows="2" maxlength="240" placeholder="Dasar rekonsiliasi dan dokumen pendukung"></textarea></div>
+          <div class="form-group" style="margin-top:10px;"><label>Alasan jurnal pembukaan *</label><textarea id="openingJournalReason" class="form-control" rows="2" maxlength="240" placeholder="Dasar rekonsiliasi dan dokumen pendukung"></textarea></div>
+          <div class="form-group" style="margin-top:8px;"><label>Referensi bukti saldo awal *</label><input id="openingJournalEvidence" class="form-control" maxlength="160" placeholder="Nomor neraca saldo, berita acara, atau dokumen saldo awal" /></div>
           <div class="form-group" style="margin-top:8px;"><label>Bukti/rujukan pemetaan transaksi sumber (wajib untuk migrasi manual)</label><textarea id="manualJournalSourceEvidence" class="form-control" rows="2" maxlength="500" placeholder="Nomor faktur, bukti pembayaran, kartu anggota, dokumen pemasok, atau alasan klasifikasi"></textarea></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;">
             <button type="button" class="btn btn-outline btn-sm" onclick="addManualJournalLine()">＋ Tambah Baris</button>
@@ -1993,6 +1994,17 @@
       </div>
       <div class="card" style="border-left:4px solid var(--primary);"><strong style="font-size:.86rem;">Cara menggunakan laporan</strong><ol style="padding-left:18px;margin:6px 0 0;font-size:.8rem;color:var(--muted);"><li>Tentukan tanggal Dari dan Sampai.</li><li>Pilih jenis laporan: Neraca, Laba Rugi, Arus Kas, atau Penjelasan.</li><li>Tekan Tampilkan Laporan untuk memperbarui hasil sesuai periode.</li></ol><p style="font-size:.78rem;color:var(--muted);margin:7px 0 0;">Periksa peringatan pada laporan. HPP yang memakai snapshot Stok Opname berstatus Belum Diverifikasi tetap merupakan angka referensi sementara, bukan hasil stok fisik yang telah disahkan.</p></div>
       <div id="ledgerReportReadiness" style="margin:10px 0;"></div>
+<div class="card" id="ledgerReportApproval" style="margin:10px 0;">
+<div class="card-title">Persetujuan Akhir Laporan Ledger</div>
+<p style="font-size:.76rem;color:var(--muted);">Hanya reviewer atau administrator yang dapat menyetujui periode yang telah lulus saldo pembuka, cakupan transaksi historis, neraca saldo, neraca, opname inventory, dan rekonsiliasi subledger. Persetujuan diikat ke snapshot data; perubahan jurnal atau master setelah persetujuan akan membatalkan kecocokan snapshot.</p>
+<div class="grid-2">
+<div class="form-group"><label>Password reviewer *</label><input id="ledgerReportReviewerPassword" type="password" class="form-control" maxlength="128" autocomplete="current-password" /></div>
+<div class="form-group"><label>Referensi bukti persetujuan *</label><input id="ledgerReportApprovalEvidence" class="form-control" maxlength="160" placeholder="Nomor berita acara / laporan yang disetujui" /></div>
+</div>
+<button class="btn btn-primary btn-sm" type="button" onclick="approveLedgerReport()">Setujui Periode Laporan</button>
+<div id="ledgerReportApprovalStatus" role="status" style="font-size:.76rem;color:var(--muted);margin-top:8px;">Persetujuan belum diberikan.</div>
+</div>
+
       <div class="tabs">
         <div class="tab active" data-lap="neraca" onclick="switchLap('neraca')">Neraca</div>
         <div class="tab" data-lap="labarugi" onclick="switchLap('labarugi')">Laba Rugi</div>
@@ -2508,7 +2520,7 @@
     // ===================== CONFIG & CONSTANTS =====================
     const DB_NAME = 'LUDJU_REPORT_DB';
     const DB_VERSION = 18; // v18: snapshot rekonsiliasi subledger
-    const APP_VERSION = '1.10.19-Pro';
+    const APP_VERSION = '1.10.20-Pro';
     const FS_HANDLE_ID = 'fs_backup_dir';
 
     /**
@@ -3153,6 +3165,43 @@
       }catch(error){toast('Verifikasi subledger ditolak: '+error.message,'error');}
     }
 
+
+    // Fingerprint for stale-approval detection only; not a cryptographic signature.
+    function accountingSnapshotFingerprint(value) {
+      const source=typeof value==='string'?value:JSON.stringify(value);
+      let first=2166136261,second=2246822519;
+      for(let i=0;i<source.length;i++){const code=source.charCodeAt(i);first=Math.imul(first^code,16777619)>>>0;second=Math.imul(second^code,3266489917)>>>0;}
+      return first.toString(16).padStart(8,'0')+second.toString(16).padStart(8,'0')+'-'+source.length;
+    }
+
+    async function approveLedgerReport() {
+      try{
+        const from=(document.getElementById('lapFrom')||{}).value||'',to=(document.getElementById('lapTo')||{}).value||'';
+        const password=(document.getElementById('ledgerReportReviewerPassword')||{}).value||'';
+        const evidence=((document.getElementById('ledgerReportApprovalEvidence')||{}).value||'').trim();
+        if(!accountingIsValidDate(from)||!accountingIsValidDate(to)||from>to)throw new Error('Rentang laporan belum valid.');
+        if(!evidence)throw new Error('Referensi bukti persetujuan wajib diisi.');
+        const reviewer=await verifyCurrentAppUserPassword(password,['admin','reviewer']);
+        const result=await calcLedgerFinancials(from,to),r=result.readiness;
+        const prerequisites=r.opening_balance_posted&&r.legacy_source_count>0&&r.legacy_posted_count===r.legacy_source_count&&
+          result.trial_balance.balanced&&result.balance_sheet.balanced&&r.inventory_reconciled&&r.subledger_reconciled&&result.posted_journal_count>0;
+        if(!prerequisites)throw new Error('Periode belum memenuhi seluruh prasyarat akuntansi. Selesaikan saldo pembuka, transaksi historis, neraca saldo, neraca, inventory dan subledger sebelum persetujuan. '+r.reasons.filter(reason=>!reason.includes('persetujuan laporan')&&!reason.includes('sign-off laporan')).join(' '));
+        const now=new Date().toISOString(),targetId='REPORT-'+from+'-'+to+'-'+accountingId('APPROVAL');
+        const history={target_type:'ledger_report',target_id:targetId,changed_at:now,action:'LEDGER_REPORTS_APPROVED',
+          period_from:from,period_to:to,evidence_reference:evidence,snapshot_fingerprint:r.report_snapshot_fingerprint,
+          reviewer_user_id:reviewer.id,reviewer:reviewer.username,reviewer_role:reviewer.role};
+        settings.ledgerReportsApproved=true;settings.id='app';
+        await new Promise((resolve,reject)=>{let tx;try{tx=db.transaction(['change_history','settings','audit_log'],'readwrite');
+          tx.objectStore('change_history').add(history);tx.objectStore('settings').put(settings);
+          tx.objectStore('audit_log').add({waktu:now,aksi:'LEDGER_REPORTS_APPROVED',target_id:targetId,keterangan:from+' s.d. '+to+' · '+evidence+' · reviewer '+reviewer.username});
+          tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Persetujuan laporan gagal'));tx.onabort=()=>reject(tx.error||new Error('Persetujuan laporan dibatalkan.'));
+        }catch(error){if(tx){try{tx.abort();}catch(_){}}reject(error);}});
+        const passEl=document.getElementById('ledgerReportReviewerPassword');if(passEl)passEl.value='';
+        const status=document.getElementById('ledgerReportApprovalStatus');if(status)status.textContent='Persetujuan tersimpan untuk '+from+' s.d. '+to+' oleh '+reviewer.username+'. Perubahan data ledger dapat membatalkan fingerprint persetujuan.';
+        await renderLedgerReportReadiness(from,to);toast('Persetujuan laporan tersimpan dan terikat pada snapshot ledger.','success');
+      }catch(error){toast('Persetujuan laporan ditolak: '+error.message,'error');}
+    }
+
     function accountingId(prefix) { const token=(window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2,12)); return prefix+'-'+token; }
     async function ensureAccountingFoundation() {
       const current=await getAll('chart_accounts'), known=new Set(current.map(a=>String(a.code)));
@@ -3239,7 +3288,7 @@
     async function postJournalEntry(id) {
       const detail=await getJournalEntryDetails(id);
       if(!detail)throw new Error('Jurnal tidak ditemukan.');
-      if(detail.source_type==='inventory')requireAppRole(['admin','accountant']);
+      const postingActor=requireAppRole(['admin','accountant']);
       if(detail.status!=='draft')throw new Error('Hanya jurnal draft yang dapat diposting; jurnal posted tidak dapat diedit.');
       const year=detail.tanggal.slice(0,4);
       const period=await new Promise((resolve,reject)=>{const tx=db.transaction('accounting_periods','readonly'),req=tx.objectStore('accounting_periods').get(year);req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);});
@@ -3284,19 +3333,19 @@
             lineReq.onsuccess=()=>{
               const currentLines=lineReq.result||[];
               if(currentLines.length<2||currentLines.some(line=>line.status!=='draft')){try{tx.abort();}catch(_){}return;}
-              headerStore.put({...current,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'});
-              currentLines.forEach(line=>lineStore.put({...line,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'}));
+              headerStore.put({...current,status:'posted',posted_at:now,posted_by:postingActor.id});
+              currentLines.forEach(line=>lineStore.put({...line,status:'posted',posted_at:now,posted_by:postingActor.id}));
               if(current.source_type==='opening_balance'&&current.source_id){
                 const versionStore=tx.objectStore('opening_balance_versions'),versionReq=versionStore.get(current.source_id);
-                versionReq.onsuccess=()=>{if(versionReq.result)versionStore.put({...versionReq.result,status:'posted',posted_at:now});};
+                versionReq.onsuccess=()=>{if(versionReq.result)versionStore.put({...versionReq.result,status:'posted',posted_at:now,posted_by:postingActor.id});};
               }
               if(current.source_type==='bk_accountability'&&current.source_id){
                 const bkStore=tx.objectStore('bk_accountability'),bkReq=bkStore.get(current.source_id);
-                bkReq.onsuccess=()=>{if(bkReq.result)bkStore.put({...bkReq.result,status:'posted',posted_at:now,journal_id:id});};
+                bkReq.onsuccess=()=>{if(bkReq.result)bkStore.put({...bkReq.result,status:'posted',posted_at:now,journal_id:id,posted_by:postingActor.id});};
               }
               if(current.source_type==='inventory'&&current.source_id){
                 const inventoryStore=tx.objectStore('inventory_movements'),inventoryReq=inventoryStore.get(current.source_id);
-                inventoryReq.onsuccess=()=>{const movement=inventoryReq.result;if(!movement||movement.status!=='draft'||String(movement.journal_id)!==String(id)){try{tx.abort();}catch(_){}return;}inventoryStore.put({...movement,status:'posted',posted_at:now,posted_by:(currentAppUser&&currentAppUser.id)||'local-user'});};
+                inventoryReq.onsuccess=()=>{const movement=inventoryReq.result;if(!movement||movement.status!=='draft'||String(movement.journal_id)!==String(id)){try{tx.abort();}catch(_){}return;}inventoryStore.put({...movement,status:'posted',posted_at:now,posted_by:postingActor.id});};
               }
               if(current.source_type==='reversal'&&current.source_id){
                 const originalReq=headerStore.get(current.source_id);
@@ -3324,6 +3373,7 @@
     }
 
     async function reversePostedJournal(id,reason) {
+      const actor=requireAppRole(['admin','accountant']);
       const original=await getJournalEntryDetails(id);if(!original||original.status!=='posted')throw new Error('Hanya jurnal posted yang dapat dibalik.');
       if(original.source_type==='inventory')throw new Error('Jurnal inventory tidak boleh dibalik melalui pembalikan umum. Buat mutasi koreksi persediaan yang tertaut agar kartu stok dan HPP tetap konsisten.');
       const bkNetReduction=new Map();
@@ -3424,20 +3474,24 @@
     }
 
     async function saveOpeningBalanceVersion(payload) {
+      const actor=requireAppRole(['admin','accountant']);
       const date=String(payload&&payload.effective_date||'');
       if(!accountingIsValidDate(date))throw new Error('Tanggal efektif saldo awal tidak valid.');
       await ensureAccountingFoundation();
-      const reason=String(payload.reason||'').trim();
-      if(!reason)throw new Error('Alasan perubahan saldo awal wajib diisi.');
-      const checked=accountingValidateJournalLines(payload.lines,await getAll('chart_accounts'));
+      const reason=String(payload.reason||'').trim(),evidence=String(payload.evidence_reference||'').trim();
+      if(!reason||!evidence)throw new Error('Alasan dan referensi bukti saldo awal wajib diisi.');
+      const chart=await getAll('chart_accounts'),checked=accountingValidateJournalLines(payload.lines,chart);
+      const allowedTypes=new Set(['asset','contra_asset','liability','equity']);
+      for(const line of checked.lines){const account=chart.find(row=>String(row.code)===String(line.account_code));if(!account||!allowedTypes.has(account.type))throw new Error('Jurnal pembukaan hanya boleh memuat akun neraca. Akun '+line.account_code+' ditolak.');}
       const versions=await getAll('opening_balance_versions');
+      if(versions.some(version=>version.status==='draft'))throw new Error('Masih ada draft saldo pembuka. Selesaikan atau batalkan sebelum membuat versi baru.');
       const previous=versions.filter(v=>v.status!=='superseded').sort((a,b)=>String(b.effective_date).localeCompare(String(a.effective_date)))[0]||null;
       const id=accountingId('OPEN'),journalId=accountingId('JRN'),now=new Date().toISOString();
-      const record={id,effective_date:date,reason,status:'draft',previous_version_id:previous?previous.id:null,
+      const record={id,effective_date:date,reason,evidence_reference:evidence,status:'draft',previous_version_id:previous?previous.id:null,
         balances:payload.balances||null,changed_fields:checked.lines.map(line=>line.account_code+(line.bk_rekening_id?':'+line.bk_rekening_id:'')),journal_id:journalId,debit_total:checked.debit_total,credit_total:checked.credit_total,
-        created_at:now,created_by:payload.created_by||'local-user'};
+        created_at:now,created_by:actor.id,created_by_username:actor.username,created_by_role:actor.role};
       const journal=await createJournalDraft({journal_id:journalId,tanggal:date,description:'Jurnal pembukaan saldo awal',
-        source_type:'opening_balance',source_id:id,source_key:'OPENING:'+id,notes:reason,lines:payload.lines,
+        source_type:'opening_balance',source_id:id,source_key:'OPENING:'+id,notes:reason+' · Bukti: '+evidence,lines:payload.lines,
         opening_balance_version:record});
       return{...record,journal_id:journal.id};
     }
@@ -4576,6 +4630,7 @@
         getAll('chart_accounts'),getAll('journal_lines'),getAll('journal_entries'),getAccountingTransactions(),getAll('opening_balance_versions'),getAll('change_history'),getAll('app_users'),getAll('inventory_movements'),getAll('inventory_items'),getAll('inventory_counts'),getAll('inventory_count_lines'),getAll('subledger_parties'),getAll('bk_rekening'),getAll('subledger_reconciliations'),getAll('subledger_reconciliation_lines')
       ]);
       const postedLines=allLines.filter(line=>line.status==='posted'&&line.tanggal&&line.tanggal<=end);
+      const userById=new Map(appUsers.map(user=>[String(user.id),user]));
       const periodLines=postedLines.filter(line=>line.tanggal>=start);
       const yearStart=end.slice(0,4)+'-01-01';
       const ytdLines=postedLines.filter(line=>line.tanggal>=yearStart);
@@ -4621,10 +4676,14 @@
       const postedLegacyIds=new Set(entries.filter(entry=>entry.source_type==='legacy_transaction'&&entry.status==='posted'&&entry.tanggal<=end).map(entry=>String(entry.source_id)));
       const legacy=legacyRows.filter(row=>row&&(row.import_source||row.import_batch_id||row.import_source_row)&&row.tanggal&&row.tanggal<=end);
       const legacyPostedCount=legacy.filter(row=>postedLegacyIds.has(String(row.id))).length;
-      const openingBalancePosted=entries.some(entry=>entry.source_type==='opening_balance'&&entry.status==='posted'&&entry.tanggal<=end)||openingVersions.some(version=>version.status==='posted'&&version.effective_date<=end);
+      const openingBalanceVersionCandidate=openingVersions.filter(version=>version.status==='posted'&&version.effective_date<=end).sort((a,b)=>String(b.effective_date).localeCompare(String(a.effective_date))||String(b.posted_at||'').localeCompare(String(a.posted_at||'')))[0]||null;
       const trialDifference=trialDebit-trialCredit,balanceDifference=assets-(liabilities+equity+ytdPnl.net_profit);
       const trialBalanced=Math.abs(trialDifference)<=1,balanceBalanced=Math.abs(balanceDifference)<=1;
       const entryById=new Map(entries.map(entry=>[String(entry.id),entry]));
+      const openingEntry=openingBalanceVersionCandidate?entries.find(entry=>entry.source_type==='opening_balance'&&entry.status==='posted'&&String(entry.source_id)===String(openingBalanceVersionCandidate.id)&&String(entry.id)===String(openingBalanceVersionCandidate.journal_id)&&entry.tanggal<=end):null;
+      const openingCreator=openingBalanceVersionCandidate?userById.get(String(openingBalanceVersionCandidate.created_by||'')):null;
+      const openingPoster=openingBalanceVersionCandidate?userById.get(String(openingBalanceVersionCandidate.posted_by||'')):null;
+      const openingBalancePosted=!!(openingBalanceVersionCandidate&&openingEntry&&String(openingEntry.posted_by||'')===String(openingBalanceVersionCandidate.posted_by||'')&&String(openingBalanceVersionCandidate.evidence_reference||'').trim()&&String(openingBalanceVersionCandidate.reason||'').trim()&&openingBalanceVersionCandidate.debit_total===openingBalanceVersionCandidate.credit_total&&openingCreator&&openingCreator.active!==false&&['admin','accountant'].includes(openingCreator.role)&&openingPoster&&openingPoster.active!==false&&['admin','accountant'].includes(openingPoster.role));
       const inventoryMovementById=new Map(inventoryMovements.map(movement=>[String(movement.id),movement]));
       const hppLines=postedLines.filter(line=>String(line.account_code)==='5101'&&((Number(line.debit)||0)!==0||(Number(line.credit)||0)!==0));
       const isInventoryOrigin=entry=>{
@@ -4638,15 +4697,14 @@
         return !!(current&&movement&&movement.status==='posted'&&String(movement.journal_id)===String(current.id)&&movement.movement_type==='sale_out'&&Number(movement.qty_out)>0&&Number(movement.total_cost)>0);
       };
       const inventoryHppBacked=hppLines.length>0&&hppLines.every(line=>isInventoryOrigin(entryById.get(String(line.journal_id))));
-      const userById=new Map(appUsers.map(user=>[String(user.id),user]));
-      const hasSignoffEvidence=(action,scope,targetId,reviewerId)=>changeHistory.some(record=>{
+      const hasSignoffEvidence=(action,scope,targetId,reviewerId,snapshotFingerprint)=>changeHistory.some(record=>{
         const evidence=String(record.evidence_reference||record.evidence||'').trim();
         const reviewerUser=userById.get(String(record.reviewer_user_id||''));
         const reviewer=String(record.reviewer||'').trim();
         const timestamp=String(record.changed_at||'').trim();
         const authorized=!!reviewerUser&&reviewerUser.active!==false&&['admin','reviewer'].includes(reviewerUser.role)&&reviewer===reviewerUser.username&&record.reviewer_role===reviewerUser.role;
         const scopeMatches=scope==='as_of'?record.as_of_date===end:(record.period_from===start&&record.period_to===end);
-        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches&&(!targetId||String(record.target_id)===String(targetId))&&(!reviewerId||String(record.reviewer_user_id)===String(reviewerId));
+        return record.action===action&&!!evidence&&authorized&&!!timestamp&&scopeMatches&&(!targetId||String(record.target_id)===String(targetId))&&(!reviewerId||String(record.reviewer_user_id)===String(reviewerId))&&(!snapshotFingerprint||String(record.snapshot_fingerprint||'')===String(snapshotFingerprint));
       });
       const reviewedInventoryCounts=inventoryCounts.filter(count=>['verified','variance'].includes(count.status)&&count.as_of_date===end).sort((a,b)=>String(b.reviewed_at||'').localeCompare(String(a.reviewed_at||'')));
       const latestInventoryCount=reviewedInventoryCounts[0]||null;
@@ -4672,7 +4730,15 @@
       const storedSubledgerLinesMatch=!!subledgerReconciliation&&storedSubledgerLines.length===currentSubledgerSnapshot.lines.length&&currentSubledgerSnapshot.lines.every(expected=>storedSubledgerLines.some(actual=>actual.account_code===expected.account_code&&String(actual.reference_id)===String(expected.reference_id)&&actual.balance===expected.balance&&actual.line_count===expected.line_count&&actual.name===expected.name&&actual.code===expected.code));
       const subledgerCountMatchesLedger=!!subledgerReconciliation&&subledgerReconciliation.snapshot_ready===true&&currentSubledgerSnapshot.ready&&subledgerReconciliation.snapshot_json===JSON.stringify(currentSubledgerSnapshot)&&storedSubledgerLinesMatch;
       const subledgerSignoffEvidence=subledgerCountMatchesLedger&&hasSignoffEvidence('LEDGER_SUBLEDGER_RECONCILED','as_of',subledgerReconciliation.id,subledgerReconciliation.reviewed_by);
-      const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period');
+      const reportSnapshotFingerprint=accountingSnapshotFingerprint({
+        from:start,to:end,
+        posted_entries:postedEntries.map(entry=>({id:entry.id,tanggal:entry.tanggal,source_type:entry.source_type,source_id:entry.source_id,debit_total:entry.debit_total,credit_total:entry.credit_total,posted_at:entry.posted_at,posted_by:entry.posted_by})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),
+        posted_lines:postedLines.map(line=>({id:line.id,journal_id:line.journal_id,line_no:line.line_no,account_code:line.account_code,debit:line.debit,credit:line.credit,tanggal:line.tanggal,party_id:line.party_id||null,bk_rekening_id:line.bk_rekening_id||null})).sort((a,b)=>String(a.journal_id).localeCompare(String(b.journal_id))||Number(a.line_no||0)-Number(b.line_no||0)),
+        legacy_sources:legacy.map(row=>({id:row.id,tanggal:row.tanggal,jenis:row.jenis,nilai:row.nilai,status:row.status})).sort((a,b)=>String(a.id).localeCompare(String(b.id))),
+        opening_version:openingBalanceVersionCandidate?{id:openingBalanceVersionCandidate.id,effective_date:openingBalanceVersionCandidate.effective_date,evidence_reference:openingBalanceVersionCandidate.evidence_reference,posted_at:openingBalanceVersionCandidate.posted_at}:null,
+        inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null
+      });
+      const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period',null,null,reportSnapshotFingerprint);
       const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryCountMatchesLedger&&inventorySignoffEvidence;
       const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerCountMatchesLedger&&subledgerSignoffEvidence;
       const reportSignoff=settings.ledgerReportsApproved===true&&reportSignoffEvidence;
@@ -4700,7 +4766,7 @@
         income_statement:periodPnl,balance_sheet:{assets,liabilities,equity,current_result:ytdPnl.net_profit,total_liabilities_equity:liabilities+equity+ytdPnl.net_profit,difference:balanceDifference,balanced:balanceBalanced},
         cash_flow:{inflow:cashInflow,outflow:cashOutflow,net:cashInflow-cashOutflow},
         readiness:{ready,opening_balance_posted:openingBalancePosted,legacy_source_count:legacy.length,legacy_posted_count:legacyPostedCount,
-          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,subledger_reconciliation_verified:!!subledgerReconciliation,subledger_reconciliation_matches_ledger:subledgerCountMatchesLedger,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null,report_signoff:reportSignoff,reasons}
+          inventory_reconciled:inventoryReconciled,inventory_hpp_backed:inventoryHppBacked,inventory_count_verified:!!inventoryCount,inventory_count_matches_ledger:inventoryCountMatchesLedger,inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciled:subledgerReconciled,subledger_reconciliation_verified:!!subledgerReconciliation,subledger_reconciliation_matches_ledger:subledgerCountMatchesLedger,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null,report_signoff:reportSignoff,report_snapshot_fingerprint:reportSnapshotFingerprint,reasons}
       };
     }
 
@@ -8240,13 +8306,17 @@ function journalPartyOptions(selected) {
     }
     async function saveOpeningJournalDraft() {
       const reason = ((document.getElementById('openingJournalReason') || {}).value || '').trim();
+      const evidence = ((document.getElementById('openingJournalEvidence') || {}).value || '').trim();
       try {
+        const actor=requireAppRole(['admin','accountant']);
+        if(!evidence)throw new Error('Referensi bukti saldo awal wajib diisi.');
         const record = await saveOpeningBalanceVersion({
           effective_date: document.getElementById('manualJournalDate').value,
-          reason, lines: collectJournalEditorLines(),
+          reason,evidence_reference:evidence,created_by:actor.id, lines: collectJournalEditorLines(),
           balances: { note:'Saldo awal pembukaan melalui menu Transaksi' }
         });
         document.getElementById('openingJournalReason').value = '';
+        document.getElementById('openingJournalEvidence').value = '';
         toast('Draft jurnal pembukaan '+record.id+' tersimpan. Belum memengaruhi laporan sampai diposting.', 'success');
         await loadAccountingWorkbench();
         await loadOpeningBalanceHistory();
@@ -8284,6 +8354,7 @@ async function loadLegacySourceIntoManualJournal(){
       const sourceNotes=(document.getElementById('manualJournalSourceNotes')||{}).value||'';
       const evidence=((document.getElementById('manualJournalSourceEvidence')||{}).value||'').trim();
       try {
+        const actor=requireAppRole(['admin','accountant']);
         if(sourceType==='legacy_transaction'&&!evidence)throw new Error('Bukti/rujukan pemetaan sumber wajib diisi.');
         for(const line of lines)if(['1104','2101'].includes(line.account_code)&&(!_subledgerPartyAccounts.some(p=>String(p.id)===String(line.party_id))))throw new Error('Setiap baris Piutang Anggota/Hutang Pemasok wajib memiliki pihak subledger yang verified.');
         const result=await createJournalDraft({
@@ -8292,7 +8363,7 @@ async function loadLegacySourceIntoManualJournal(){
           source_type:sourceType,source_id:sourceId||null,source_key:sourceKey||undefined,
           notes:sourceType==='legacy_transaction'?(sourceNotes+'\nBukti mapping: '+evidence):'',lines
         });
-        if(!result.duplicate&&sourceType==='legacy_transaction')await put('change_history',{target_type:'legacy_transaction',target_id:sourceId,changed_at:new Date().toISOString(),action:'LEGACY_LEDGER_MANUAL_DRAFT',source_key:sourceKey,journal_id:result.id,evidence,reviewer:'local-user',posting_status:'draft'});
+        if(!result.duplicate&&sourceType==='legacy_transaction')await put('change_history',{target_type:'legacy_transaction',target_id:sourceId,changed_at:new Date().toISOString(),action:'LEGACY_LEDGER_MANUAL_DRAFT',source_key:sourceKey,journal_id:result.id,evidence,reviewer_user_id:actor.id,reviewer:actor.username,reviewer_role:actor.role,posting_status:'draft'});
         const message=document.getElementById('journalWorkbenchMessage');
         if(message)message.textContent=result.duplicate?'Draft untuk transaksi sumber ini sudah ada.':'Draft jurnal '+result.id+' tersimpan dan tertaut ke sumber. Belum diposting.';
         resetManualJournalForm();await loadAccountingWorkbench();
@@ -8323,10 +8394,9 @@ async function loadLegacySourceIntoManualJournal(){
     async function voidManualJournal(id) {
       const reason = prompt('Alasan membatalkan draft jurnal:');
       if (!reason || !reason.trim()) return;
-      const journalDetail=await getJournalEntryDetails(id);
-      if(journalDetail&&journalDetail.source_type==='inventory')requireAppRole(['admin','accountant']);
       const now = new Date().toISOString();
       try {
+        const voidActor=requireAppRole(['admin','accountant']);
         await new Promise((resolve,reject)=>{
           let tx;
           try {
@@ -8337,20 +8407,20 @@ async function loadLegacySourceIntoManualJournal(){
             req.onsuccess = () => {
               const current = req.result;
               if (!current || current.status !== 'draft') { try { tx.abort(); } catch (_) {} return; }
-              store.put({ ...current, status:'void', voided_at:now, void_reason:reason.trim() });
+              store.put({ ...current, status:'void', voided_at:now, voided_by:voidActor.id, void_reason:reason.trim() });
               if (current.source_type === 'opening_balance' && current.source_id) {
                 const versions=tx.objectStore('opening_balance_versions'),vr=versions.get(current.source_id);
-                vr.onsuccess=()=>{if(vr.result)versions.put({...vr.result,status:'void',voided_at:now,void_reason:reason.trim()});};
+                vr.onsuccess=()=>{if(vr.result)versions.put({...vr.result,status:'void',voided_at:now,voided_by:voidActor.id,void_reason:reason.trim()});};
               }
               if (current.source_type === 'bk_accountability' && current.source_id) {
                 const bk=tx.objectStore('bk_accountability'),br=bk.get(current.source_id);
-                br.onsuccess=()=>{if(br.result)bk.put({...br.result,status:'void',voided_at:now,void_reason:reason.trim()});};
+                br.onsuccess=()=>{if(br.result)bk.put({...br.result,status:'void',voided_at:now,voided_by:voidActor.id,void_reason:reason.trim()});};
               }
               if (current.source_type === 'inventory' && current.source_id) {
                 const inventory=tx.objectStore('inventory_movements'),ir=inventory.get(current.source_id);
                 ir.onsuccess=()=>{if(ir.result&&ir.result.status==='draft')inventory.put({...ir.result,status:'void',voided_at:now,void_reason:reason.trim()});};
               }
-              if (stores.includes('audit_log')) tx.objectStore('audit_log').add({waktu:now,aksi:'BATAL_DRAFT_JURNAL',target_id:id,keterangan:reason.trim()});
+              if (stores.includes('audit_log')) tx.objectStore('audit_log').add({waktu:now,aksi:'BATAL_DRAFT_JURNAL',target_id:id,keterangan:reason.trim()+' · oleh '+voidActor.username});
             };
             tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Pembatalan draft gagal'));tx.onabort=()=>reject(tx.error||new Error('Draft tidak dapat dibatalkan'));
           } catch(e){if(tx){try{tx.abort();}catch(_){}}reject(e);}
