@@ -8394,10 +8394,9 @@ async function loadLegacySourceIntoManualJournal(){
     async function voidManualJournal(id) {
       const reason = prompt('Alasan membatalkan draft jurnal:');
       if (!reason || !reason.trim()) return;
-      const journalDetail=await getJournalEntryDetails(id);
-      const voidActor=requireAppRole(['admin','accountant']);
       const now = new Date().toISOString();
       try {
+        const voidActor=requireAppRole(['admin','accountant']);
         await new Promise((resolve,reject)=>{
           let tx;
           try {
@@ -8408,20 +8407,20 @@ async function loadLegacySourceIntoManualJournal(){
             req.onsuccess = () => {
               const current = req.result;
               if (!current || current.status !== 'draft') { try { tx.abort(); } catch (_) {} return; }
-              store.put({ ...current, status:'void', voided_at:now, void_reason:reason.trim() });
+              store.put({ ...current, status:'void', voided_at:now, voided_by:voidActor.id, void_reason:reason.trim() });
               if (current.source_type === 'opening_balance' && current.source_id) {
                 const versions=tx.objectStore('opening_balance_versions'),vr=versions.get(current.source_id);
                 vr.onsuccess=()=>{if(vr.result)versions.put({...vr.result,status:'void',voided_at:now,voided_by:voidActor.id,void_reason:reason.trim()});};
               }
               if (current.source_type === 'bk_accountability' && current.source_id) {
                 const bk=tx.objectStore('bk_accountability'),br=bk.get(current.source_id);
-                br.onsuccess=()=>{if(br.result)bk.put({...br.result,status:'void',voided_at:now,void_reason:reason.trim()});};
+                br.onsuccess=()=>{if(br.result)bk.put({...br.result,status:'void',voided_at:now,voided_by:voidActor.id,void_reason:reason.trim()});};
               }
               if (current.source_type === 'inventory' && current.source_id) {
                 const inventory=tx.objectStore('inventory_movements'),ir=inventory.get(current.source_id);
                 ir.onsuccess=()=>{if(ir.result&&ir.result.status==='draft')inventory.put({...ir.result,status:'void',voided_at:now,void_reason:reason.trim()});};
               }
-              if (stores.includes('audit_log')) tx.objectStore('audit_log').add({waktu:now,aksi:'BATAL_DRAFT_JURNAL',target_id:id,keterangan:reason.trim()});
+              if (stores.includes('audit_log')) tx.objectStore('audit_log').add({waktu:now,aksi:'BATAL_DRAFT_JURNAL',target_id:id,keterangan:reason.trim()+' · oleh '+voidActor.username});
             };
             tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Pembatalan draft gagal'));tx.onabort=()=>reject(tx.error||new Error('Draft tidak dapat dibatalkan'));
           } catch(e){if(tx){try{tx.abort();}catch(_){}}reject(e);}
