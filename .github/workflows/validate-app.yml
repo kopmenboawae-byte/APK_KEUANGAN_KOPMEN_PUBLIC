@@ -93,6 +93,9 @@ jobs:
       - name: Test opening balance and report approval controls
         run: node tests/opening-report-approval.test.cjs
 
+      - name: Test item-level opening inventory posting
+        run: node tests/opening-inventory-runtime.test.cjs
+
       - name: Test inventory ledger costing and controls
         run: node tests/inventory-ledger.test.cjs
 
