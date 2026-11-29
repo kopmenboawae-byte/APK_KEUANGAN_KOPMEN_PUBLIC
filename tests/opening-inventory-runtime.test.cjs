@@ -12,7 +12,7 @@ function open(name){return new Promise((resolve,reject)=>{const r=indexedDB.open
 function putRaw(db,store,value){return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readwrite');tx.objectStore(store).put(value);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}
 function allRaw(db,store){return new Promise((resolve,reject)=>{const tx=db.transaction(store),r=tx.objectStore(store).getAll();r.onsuccess=()=>resolve(r.result||[]);r.onerror=()=>reject(r.error);});}
 async function run(){
- const db=await open('opening-inventory-'+Date.now());let seq=0,lineSeq=0;
+ const db=await open('opening-inventory-'+Date.now());let seq=0,lineSeq=0,openingBalanceRefreshes=0;
  for(const account of [{code:'1105',type:'asset'},{code:'3401',type:'equity'}])await putRaw(db,'chart_accounts',account);
  const validate=lines=>{let debit=0,credit=0;const normalized=lines.map((line,i)=>{debit+=Number(line.debit||0);credit+=Number(line.credit||0);return{...line,id:line.id||'JL-'+(++lineSeq),line_no:i+1};});if(debit!==credit||normalized.length<2)throw new Error('unbalanced');return{lines:normalized,debit_total:debit,credit_total:credit};};
  const ctx={db,indexedDB,currentAppUser:{id:'U-ACCOUNTANT',username:'acct1',role:'accountant'},
@@ -22,13 +22,13 @@ async function run(){
   requireAppRole:roles=>({id:'U-ACCOUNTANT',username:'acct1',role:'accountant'}),
   getBkOutstandingBalance:async()=>({ledger_balance:0}),
   markDataChanged:()=>{},toast:()=>{},formatRp:v=>'Rp '+Number(v||0),
-  prompt:()=> 'Test cancel opening draft',
-  loadAccountingWorkbench:async()=>{},loadInventoryLedger:async()=>{},loadOpeningBalanceHistory:async()=>{}
+  prompt:()=> 'Test cancel opening draft',confirm:()=>true,
+  loadAccountingWorkbench:async()=>{},loadInventoryLedger:async()=>{},loadInventoryOpeningBalances:async()=>{openingBalanceRefreshes++;},loadOpeningBalanceHistory:async()=>{},loadBkMasterTable:async()=>{}
  };
  const helperStart=html.indexOf('function calculateInventoryPositionFromRows('),helperEnd=html.indexOf('async function getInventoryPosition(',helperStart);
  const helper=vm.runInNewContext('('+html.slice(helperStart,helperEnd).trim()+')',{accountingIsValidDate:ctx.accountingIsValidDate});
  ctx.calculateInventoryPositionFromRows=helper;
- for(const name of ['getJournalEntryDetails','getInventoryPosition','createJournalDraft','saveOpeningBalanceVersion','postJournalEntry','voidManualJournal'])install(ctx,name,true);
+ for(const name of ['getJournalEntryDetails','getInventoryPosition','createJournalDraft','saveOpeningBalanceVersion','postJournalEntry','postManualJournal','voidManualJournal'])install(ctx,name,true);
  const movement={id:'INV-OPEN-A',item_id:'ITEM-A',tanggal:'2026-01-01',movement_type:'opening_in',qty_in:10,qty_out:0,unit_cost:100,total_cost:1000,qty_before:0,value_before:0,qty_after:10,value_after:1000,status:'draft',evidence_reference:'OPEN-STOCK-SHEET',source_type:'opening_balance',source_id:null,source_key:null,created_at:'2026-01-01T00:00:00Z',created_by:'U-ACCOUNTANT'};
  const version=await ctx.saveOpeningBalanceVersion({effective_date:'2026-01-01',reason:'Saldo awal dari berita acara',evidence_reference:'OPENING-TRIAL-BALANCE',
   lines:[{account_code:'1105',debit:1000,credit:0},{account_code:'3401',debit:0,credit:1000}],inventory_opening_movements:[movement]});
@@ -36,8 +36,9 @@ async function run(){
  assert.equal(records.length,1);assert.equal(records[0].status,'draft');assert.equal(records[0].inventory_opening_movement_ids.length,1);
  assert.equal(movements[0].status,'draft');assert.equal(movements[0].journal_id,version.journal_id);
  assert.equal(journals[0].status,'draft');
- const posted=await ctx.postJournalEntry(version.journal_id);
- assert.equal(posted.status,'posted');
+ await ctx.postManualJournal(version.journal_id);
+ const posted=await ctx.getJournalEntryDetails(version.journal_id);
+ assert.equal(posted.status,'posted');assert.equal(openingBalanceRefreshes,1,'posting must refresh SKU opening-balance availability');
  records=await allRaw(db,'opening_balance_versions');movements=await allRaw(db,'inventory_movements');journals=await allRaw(db,'journal_entries');
  assert.equal(records[0].status,'posted');assert.equal(records[0].posted_by,'U-ACCOUNTANT');
  assert.equal(movements[0].status,'posted');assert.equal(movements[0].posted_by,'U-ACCOUNTANT');
@@ -52,6 +53,7 @@ async function run(){
  const secondJournalLines=(await allRaw(db,'journal_lines')).filter(line=>line.journal_id===second.journal_id);
  assert.equal(secondJournalLines.length,2);assert.ok(secondJournalLines.every(line=>!firstLineIds.has(line.id)),'journal line IDs must be unique across separate journal drafts');
  await ctx.voidManualJournal(second.journal_id);
+ assert.equal(openingBalanceRefreshes,2,'voiding a draft must refresh SKU opening-balance availability');
  records=await allRaw(db,'opening_balance_versions');movements=await allRaw(db,'inventory_movements');journals=await allRaw(db,'journal_entries');
  assert.equal(records.find(row=>row.id===second.id).status,'void');
  assert.equal(movements.find(row=>row.id==='INV-OPEN-B').status,'void');
