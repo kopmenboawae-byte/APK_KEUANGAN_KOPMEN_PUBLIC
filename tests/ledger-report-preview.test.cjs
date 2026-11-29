@@ -35,7 +35,7 @@ const lines=[
  {id:'L10',journal_id:'DRAFT',tanggal:'2026-01-05',account_code:'4101',debit:0,credit:999999,status:'draft'}
 ];
 const entries=[
- {id:'OPEN',source_type:'opening_balance',status:'posted',tanggal:'2026-01-01'},
+ {id:'OPEN',source_type:'opening_balance',source_id:'OB',status:'posted',tanggal:'2026-01-01',posted_by:'USER-ACCOUNTANT'},
  {id:'SALE',source_type:'legacy_transaction',source_id:'SALE-1',status:'posted',tanggal:'2026-01-02'},
  {id:'COGS',source_type:'inventory',source_id:'INV-COGS-1',status:'posted',tanggal:'2026-01-03'},
  {id:'EXP',source_type:'manual_adjustment',status:'posted',tanggal:'2026-01-04'},
@@ -43,7 +43,7 @@ const entries=[
 ];
 let legacy=[{id:'SALE-1',import_source:'FILE',tanggal:'2026-01-02'}];
 let signoffs=[];
- const signoffUsers=[{id:'USER-REVIEWER',username:'accounting-reviewer',full_name:'Accounting Reviewer',role:'reviewer',active:true}];
+ const signoffUsers=[{id:'USER-REVIEWER',username:'accounting-reviewer',full_name:'Accounting Reviewer',role:'reviewer',active:true},{id:'USER-ACCOUNTANT',username:'accountant1',full_name:'Accountant One',role:'accountant',active:true}];
 const inventoryMovements=[
  {id:'INV-PURCHASE-1',item_id:'ITEM-1',tanggal:'2026-01-01',movement_type:'purchase_in',qty_in:5,qty_out:0,unit_cost:200,total_cost:1000,status:'posted',posted_at:'2026-01-01T01:00:00Z'},
  {id:'INV-COGS-1',item_id:'ITEM-1',tanggal:'2026-01-03',movement_type:'sale_out',qty_in:0,qty_out:2,unit_cost:200,total_cost:400,status:'posted',posted_at:'2026-01-03T01:00:00Z',journal_id:'COGS'}
@@ -59,15 +59,18 @@ const subledgerReconciliations=[{id:'SUBREC-1',as_of_date:'2026-01-31',status:'v
 const subledgerReconciliationLines=[];
 const ctx={settings:{ledgerInventoryReconciled:true,ledgerSubledgerReconciled:true,ledgerReportsApproved:true},
  accountingIsValidDate:v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))&&!Number.isNaN(new Date(v+'T00:00:00Z').getTime()),
- getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines,subledger_parties:subledgerParties,bk_rekening:bkMasters,subledger_reconciliations:subledgerReconciliations,subledger_reconciliation_lines:subledgerReconciliationLines})[name]||[],
- getAccountingTransactions:async()=>legacy,calculateInventoryPositionFromRows:inventoryPositionHelper,buildSubledgerReconciliationSnapshot:subledgerSnapshotHelper};
+ getAll:async name=>({chart_accounts:accounts,journal_lines:lines,journal_entries:entries,opening_balance_versions:[{id:'OB',status:'posted',effective_date:'2026-01-01',journal_id:'OPEN',reason:'Saldo awal sesuai neraca saldo',evidence_reference:'OPENING-TRIAL-BALANCE',debit_total:1000,credit_total:1000,created_by:'USER-ACCOUNTANT',posted_by:'USER-ACCOUNTANT',posted_at:'2026-01-01T02:00:00Z'}],change_history:signoffs,app_users:signoffUsers,inventory_movements:inventoryMovements,inventory_items:inventoryItems,inventory_counts:inventoryCounts,inventory_count_lines:inventoryCountLines,subledger_parties:subledgerParties,bk_rekening:bkMasters,subledger_reconciliations:subledgerReconciliations,subledger_reconciliation_lines:subledgerReconciliationLines})[name]||[],
+ getAccountingTransactions:async()=>legacy,calculateInventoryPositionFromRows:inventoryPositionHelper,buildSubledgerReconciliationSnapshot:subledgerSnapshotHelper,accountingSnapshotFingerprint:vm.runInNewContext('('+extractFunction('accountingSnapshotFingerprint')+')')};
 const calc=vm.runInNewContext('('+source+')',ctx);
 (async()=>{
  signoffs=[
  {action:'LEDGER_INVENTORY_RECONCILED',target_id:'COUNT-1',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:00:00Z'},
- {action:'LEDGER_SUBLEDGER_RECONCILED',target_id:'SUBREC-1',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
- {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'}
+ {action:'LEDGER_SUBLEDGER_RECONCILED',target_id:'SUBREC-1',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'}
  ];
+ const preapproval=await calc('2026-01-02','2026-01-31');
+ const reportFingerprint=preapproval.readiness.report_snapshot_fingerprint;
+ assert.ok(reportFingerprint,'report snapshot fingerprint must be generated');
+ signoffs.push({action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',snapshot_fingerprint:reportFingerprint,reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'});
  const result=await calc('2026-01-02','2026-01-31');
  assert.equal(result.posted_journal_count,4);assert.equal(result.draft_journal_count,1);
  assert.equal(result.income_statement.revenue,1000);assert.equal(result.income_statement.cogs,400);
@@ -77,6 +80,12 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(result.trial_balance.total_debit,2400);assert.equal(result.trial_balance.total_credit,2400);assert.equal(result.trial_balance.balanced,true);
  assert.equal(result.balance_sheet.assets,1400);assert.equal(result.balance_sheet.total_liabilities_equity,1400);assert.equal(result.balance_sheet.balanced,true);
  assert.equal(result.readiness.ready,true);
+ assert.ok(result.readiness.report_snapshot_fingerprint);
+ const stableFingerprint=result.readiness.report_snapshot_fingerprint;
+ lines[0].debit=1001;
+ const changedLedger=await calc('2026-01-02','2026-01-31');
+ assert.notEqual(changedLedger.readiness.report_snapshot_fingerprint,stableFingerprint,'ledger changes must invalidate report approval fingerprint');
+ lines[0].debit=1000;
  assert.equal(result.readiness.inventory_hpp_backed,true);
  assert.equal(result.readiness.inventory_count_verified,true);
  assert.equal(result.readiness.inventory_count_matches_ledger,true);
@@ -101,7 +110,7 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  signoffs=[
   {action:'LEDGER_INVENTORY_RECONCILED',target_id:'COUNT-1',as_of_date:'2026-01-31',evidence_reference:'INV-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:00:00Z'},
   {action:'LEDGER_SUBLEDGER_RECONCILED',target_id:'SUBREC-1',as_of_date:'2026-01-31',evidence_reference:'SUBLEDGER-RECON-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:05:00Z'},
-  {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'}
+  {action:'LEDGER_REPORTS_APPROVED',period_from:'2026-01-02',period_to:'2026-01-31',evidence_reference:'REPORT-SIGNOFF-2026-01',snapshot_fingerprint:reportFingerprint,reviewer:'accounting-reviewer',reviewer_user_id:'USER-REVIEWER',reviewer_role:'reviewer',changed_at:'2026-02-01T08:10:00Z'}
  ];
  const authorized=await calc('2026-01-02','2026-01-31');
  assert.equal(authorized.readiness.ready,true,'signoff must resolve to an active reviewer account');
