@@ -209,5 +209,5 @@ const calc=vm.runInNewContext('('+source+')',ctx);
   await exerciseReportExport('pdf',basis);
  }
 
- console.log('Ledger report engine tests: posted-only P&L, balance sheet, cash flow, trial balance, draft exclusion and readiness gate and loadLaporan DOM fallback passed.');
+ console.log('Ledger report engine tests: posted-only P&L, balance sheet, cash flow, trial balance, draft exclusion and readiness gate loadLaporan DOM fallback, Excel export and PDF export basis passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
