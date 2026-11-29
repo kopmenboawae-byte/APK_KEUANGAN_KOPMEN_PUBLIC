@@ -3185,7 +3185,7 @@
         const reviewer=await verifyCurrentAppUserPassword(password,['admin','reviewer']);
         const result=await calcLedgerFinancials(from,to),r=result.readiness;
         const prerequisites=r.opening_balance_posted&&r.legacy_source_count>0&&r.legacy_posted_count===r.legacy_source_count&&
-          result.trial_balance.balanced&&result.balance_sheet.balanced&&r.inventory_reconciled&&r.subledger_reconciled&&result.posted_journal_count>0;
+          result.trial_balance.balanced&&result.balance_sheet.balanced&&r.inventory_value_matches_control&&r.inventory_reconciled&&r.subledger_reconciled&&result.posted_journal_count>0;
         if(!prerequisites)throw new Error('Periode belum memenuhi seluruh prasyarat akuntansi. Selesaikan saldo pembuka, transaksi historis, neraca saldo, neraca, inventory dan subledger sebelum persetujuan. '+r.reasons.filter(reason=>!reason.includes('persetujuan laporan')&&!reason.includes('sign-off laporan')).join(' '));
         const now=new Date().toISOString(),targetId='REPORT-'+from+'-'+to+'-'+accountingId('APPROVAL');
         const history={target_type:'ledger_report',target_id:targetId,changed_at:now,action:'LEDGER_REPORTS_APPROVED',
@@ -4820,7 +4820,7 @@
         inventory_count_id:inventoryCount?inventoryCount.id:null,subledger_reconciliation_id:subledgerReconciliation?subledgerReconciliation.id:null
       });
       const reportSignoffEvidence=hasSignoffEvidence('LEDGER_REPORTS_APPROVED','period',null,null,reportSnapshotFingerprint);
-      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryCountMatchesLedger&&inventorySignoffEvidence;
+      const inventoryReconciled=settings.ledgerInventoryReconciled===true&&inventoryHppBacked&&inventoryValueMatchesControl&&inventoryCountMatchesLedger&&inventorySignoffEvidence;
       const subledgerReconciled=settings.ledgerSubledgerReconciled===true&&subledgerCountMatchesLedger&&subledgerSignoffEvidence;
       const reportSignoff=settings.ledgerReportsApproved===true&&reportSignoffEvidence;
       const reasons=[];
@@ -4841,7 +4841,7 @@
       if(settings.ledgerReportsApproved!==true)reasons.push('Belum ada persetujuan sign-off laporan ledger.');
       else if(!reportSignoffEvidence)reasons.push('Bukti audit persetujuan laporan untuk rentang tanggal ini tidak ditemukan.');
       if(!postedEntries.length)reasons.push('Belum ada jurnal posted.');
-      const ready=openingBalancePosted&&legacy.length>0&&legacyPostedCount===legacy.length&&trialBalanced&&balanceBalanced&&inventoryReconciled&&subledgerReconciled&&reportSignoff&&postedEntries.length>0;
+      const ready=openingBalancePosted&&legacy.length>0&&legacyPostedCount===legacy.length&&trialBalanced&&balanceBalanced&&inventoryValueMatchesControl&&inventoryReconciled&&subledgerReconciled&&reportSignoff&&postedEntries.length>0;
       return{
         from:start,to:end,posted_journal_count:postedEntries.length,draft_journal_count:draftEntries.length,
         trial_balance:{rows:trialRows,total_debit:trialDebit,total_credit:trialCredit,difference:trialDifference,balanced:trialBalanced},
