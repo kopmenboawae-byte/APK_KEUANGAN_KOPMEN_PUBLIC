@@ -141,5 +141,73 @@ const calc=vm.runInNewContext('('+source+')',ctx);
  assert.equal(domInvalid.calls.ledger,0);assert.equal(domInvalid.calls.legacy,0);
  assert.ok(domInvalid.html.includes('Rentang laporan tidak valid'));
 
- console.log('Ledger report engine tests: posted-only P&L, balance sheet, cash flow, trial balance, draft exclusion and readiness gate and loadLaporan DOM fallback passed.');
+
+ 
+ // Exercise the real Excel/PDF export functions with controlled browser/library adapters.
+ const exportStart=html.indexOf('async function exportLaporanExcel()');
+ const exportEnd=html.indexOf('// ===================== DASHBOARD CHARTS',exportStart);
+ assert.ok(exportStart>=0&&exportEnd>exportStart,'report export functions missing');
+ const exportSource=html.slice(exportStart,exportEnd);
+ const excelStart=exportSource.indexOf('async function exportLaporanExcel()');
+ const pdfStart=exportSource.indexOf('async function exportLaporanPDF()');
+ assert.ok(excelStart>=0&&pdfStart>excelStart,'Excel/PDF export functions missing');
+ const excelFunction=exportSource.slice(excelStart,pdfStart).trim().replace(/^async function exportLaporanExcel\(\)/,'async function()');
+ const pdfFunction=exportSource.slice(pdfStart).trim().replace(/^async function exportLaporanPDF\(\)/,'async function()');
+ async function exerciseReportExport(kind,basis){
+  const saved=[],toastMessages=[],sheets=[],pdfHosts=[];
+  const host={style:{},_html:'',set innerHTML(value){this._html=value;},get innerHTML(){return this._html;},querySelector:selector=>({selector,html:host._html})};
+  const XLSX={
+   utils:{
+    aoa_to_sheet:data=>{sheets.push(data);return {data};},
+    book_new:()=>({SheetNames:[],Sheets:{}}),
+    book_append_sheet:(wb,ws,name)=>{wb.SheetNames.push(name);wb.Sheets[name]=ws;}
+   },
+   write:()=>new Uint8Array([1,2,3])
+  };
+  const html2pdf=()=>({
+   set(options){this.options=options;return this;},
+   from(node){this.node=node;return this;},
+   outputPdf:async()=>new Blob(['pdf-test'],{type:'application/pdf'}),
+   save:async()=>{}
+  });
+  const context={
+   _lastLaporan:{
+    usaha:'KOPMEN TEST',title:'Laporan Laba Rugi',periodeText:'Januari 2026',
+    basis,type:'labarugi',to:'2026-01-31',
+    rows:[{label:'Laba Bersih',value:400,bold:true}]
+   },
+   XLSX,html2pdf,Blob,
+   saveOutputFile:async(blob,name)=>{saved.push({blob,name});},
+   toast:(message)=>toastMessages.push(message),
+   formatRp:value=>'Rp '+Number(value||0).toLocaleString('id-ID'),
+   formatTgl:()=> '29/11/2026',
+   todayStr:()=> '2026-11-29',
+   console:{error:()=>{}},
+   document:{
+    getElementById:id=>id==='pdfExportHost'?null:null,
+    createElement:()=>host,
+    body:{appendChild:node=>pdfHosts.push(node)}
+   }
+  };
+  const fn=vm.runInNewContext(kind==='excel'?'('+excelFunction+')':'('+pdfFunction+')',context);
+  await fn();
+  if(kind==='excel'){
+   assert.equal(sheets.length,1,'Excel export must create one worksheet');
+   assert.equal(sheets[0][3][0],basis==='ledger_posted_only'?'Basis: Ledger · Jurnal Posted':'Basis: Transaksi Legacy','Excel export must label the selected report basis');
+   assert.equal(saved.length,1,'Excel export must save the generated workbook');
+   assert.match(saved[0].name,/\.xlsx$/);
+  }else{
+   assert.equal(pdfHosts.length,1,'PDF export must attach a render host');
+   assert.ok(host.innerHTML.includes(basis==='ledger_posted_only'?'Basis: Ledger · Jurnal Posted':'Basis: Transaksi Legacy'),'PDF export must label the selected report basis');
+   assert.ok(host.innerHTML.includes('Laba Bersih'),'PDF export must retain report rows');
+   assert.equal(saved.length,1,'PDF export must save the generated PDF');
+   assert.match(saved[0].name,/\.pdf$/);
+  }
+ }
+ for(const basis of ['ledger_posted_only','legacy_transactions']){
+  await exerciseReportExport('excel',basis);
+  await exerciseReportExport('pdf',basis);
+ }
+
+ console.log('Ledger report engine tests: posted-only P&L, balance sheet, cash flow, trial balance, draft exclusion and readiness gate loadLaporan DOM fallback, Excel export and PDF export basis passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
