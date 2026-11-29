@@ -102,6 +102,15 @@ const server=http.createServer((req,res)=>{
     await page.locator('#inventoryCountReviewPanel button').filter({hasText:'Verifikasi Opname'}).click();
     await page.waitForFunction(()=>document.getElementById('inventoryCountStatus')?.textContent.includes('Status verified'));
     assert.match(await page.locator('#inventoryItemSummary').textContent(),/Saldo posted 10/);
+
+    // Selecting an older count session must restore its historical status and read-only state.
+    await page.locator('#inventoryCountSelect').selectOption({index:2});
+    await page.waitForFunction(()=>document.getElementById('inventoryCountStatus')?.textContent.includes('Status variance'));
+    assert.equal(await page.locator('#inventoryCountLinesBody input[data-count-line]').isDisabled(),true);
+    assert.equal(await page.locator('#inventoryCountReviewPanel button[onclick="verifyInventoryCount()"]').isDisabled(),true);
+    await page.locator('#inventoryCountSelect').selectOption({index:1});
+    await page.waitForFunction(()=>document.getElementById('inventoryCountStatus')?.textContent.includes('Status verified'));
+    assert.equal(await page.locator('#inventoryCountLinesBody input[data-count-line]').isDisabled(),true);
     assert.equal(await page.locator('#inventoryMovementBody tr').count(),movementRowsBeforeCount,'verified count must not invent a stock movement');
 
     // Session selection must restore historical status and keep verified sessions read-only.
